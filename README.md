@@ -27,6 +27,7 @@ Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en 
 - 🧩 **Regroupement par feature**, par repo, ou en liste simple, avec filtre texte et filtre par repo.
 - ⚡ **Toujours à jour** : rechargement complet toutes les 30 s, anticipé par le suivi des notifications GitHub. Les requêtes conditionnelles (`304`) ne consomment pas ton quota.
 - 🔗 **PR liées par leur description** : une PR front qui cite sa PR back (`org/api#2318` ou l'URL) rejoint la même feature, même sans clé de ticket.
+- 📄 **Description et CI en un clic** : un clic sur une PR ouvre un panneau avec sa description (rendue comme sur GitHub) et le détail des checks, échecs en tête, avec lien vers les logs. Il se met à jour à chaque synchro.
 - 🖱️ **Agis sans quitter l'app** : merger, approuver, auto-merge, repasser en brouillon, mettre à jour la branche, fermer.
 - 🚀 **Merge d'une feature d'un coup** : toutes ses PR, une par une, dans l'ordre des dépendances (la back avant la front qui la cite).
 - 🚦 **Badges** « Conflits », « En retard » et « Auto-merge » sur chaque PR : ce qui bloque saute aux yeux.
@@ -109,11 +110,11 @@ cargo test         # tests du regroupement et de l'extraction de ticket
 | Fichier | Rôle |
 |---|---|
 | `src/main.rs` | fenêtre, icône de barre de menus, boucle de synchro |
-| `src/github.rs` | jeton, requête GraphQL (3 recherches en un appel), poll des notifications, données de démo |
-| `src/actions.rs` | mutations GitHub (merge, close, approve, auto-merge…) |
+| `src/github.rs` | jeton, requête GraphQL (3 recherches en un appel), détails d'une PR à la demande (description, checks), poll des notifications, données de démo |
+| `src/github/actions.rs` | mutations GitHub (merge, close, approve, auto-merge…) |
 | `src/notify.rs` | détection des changements entre synchros, notifications macOS |
 | `src/model.rs` | modèle de PR, statuts, extraction de ticket et des liens, vues, regroupement, plan de merge (+ tests) |
-| `src/ui.rs` | composants Dioxus (dashboard, groupe, ligne de PR, menus, dialogues, réglages) |
+| `src/ui/` | un composant Dioxus par fichier, nommé d'après lui (`dashboard`, `group_card`, `pr_row`, `pr_drawer`, `action_menu`, dialogues, `toast`…) |
 | `assets/style.css` | thème sombre |
 
 ### Régénérer les captures
