@@ -61,13 +61,27 @@ fn bundle_id() -> &'static str {
     if in_bundle { "fr.antoine.pr-viewer" } else { "com.apple.Terminal" }
 }
 
+/// Déclare l'app auprès du centre de notifications (une seule fois). En cas d'échec,
+/// la librairie retombe sur le Terminal ; on garde le message pour le diagnostic.
+#[cfg(target_os = "macos")]
+fn init() -> Result<(), String> {
+    use mac_notification_sys::error::{ApplicationError, Error};
+    use std::sync::OnceLock;
+    static INIT: OnceLock<Result<(), String>> = OnceLock::new();
+    INIT.get_or_init(|| match mac_notification_sys::set_application(bundle_id()) {
+        Ok(()) | Err(Error::Application(ApplicationError::AlreadySet(_))) => Ok(()),
+        Err(e) => Err(e.to_string()),
+    })
+    .clone()
+}
+
 /// Envoie la notification ; un clic ouvre la PR dans le navigateur.
 #[cfg(target_os = "macos")]
 pub fn send(n: Notice) {
-    use mac_notification_sys::{Notification, NotificationResponse, set_application};
+    use mac_notification_sys::{Notification, NotificationResponse};
     // Chaque notification attend un éventuel clic : un thread dédié pour ne pas bloquer l'interface.
     std::thread::spawn(move || {
-        let _ = set_application(bundle_id()); // n'agit qu'au premier appel
+        let _ = init();
         let response = Notification::new()
             .title(n.title)
             .subtitle(&n.subtitle)
@@ -78,6 +92,26 @@ pub fn send(n: Notice) {
             let _ = std::process::Command::new("open").arg(&n.url).status();
         }
     });
+}
+
+/// Notification de test (bouton des Réglages). Le premier envoi fait aussi apparaître
+/// l'app dans Réglages Système › Notifications. Bloquant : à appeler hors du thread de l'interface.
+#[cfg(target_os = "macos")]
+pub fn send_test() -> Result<(), String> {
+    init().map_err(|e| format!("macOS ne reconnaît pas l’app ({e}). Lance-la depuis /Applications."))?;
+    mac_notification_sys::Notification::new()
+        .title("PR viewer")
+        .subtitle("Notification de test")
+        .message("Les notifications fonctionnent. Un clic sur une vraie notification ouvre la PR.")
+        .send()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn send_test() -> Result<(), String> {
+    eprintln!("[notification] test");
+    Ok(())
 }
 
 #[cfg(not(target_os = "macos"))]
