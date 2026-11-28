@@ -21,6 +21,44 @@ pub enum Ci {
     None,
 }
 
+/// État d'un check CI (check run GitHub Actions ou statut commit).
+/// L'ordre des variantes est celui de l'affichage : les échecs d'abord.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum CheckState {
+    Failure,
+    Running,
+    Cancelled,
+    Success,
+    Skipped,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Check {
+    pub name: String,
+    /// Workflow d'origine (absent pour un simple statut de commit).
+    pub group: Option<String>,
+    pub state: CheckState,
+    /// Page de détails / logs.
+    pub url: Option<String>,
+    pub duration_secs: Option<i64>,
+}
+
+/// Contenu chargé à l'ouverture d'une PR : description rendue par GitHub et détail des checks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Details {
+    /// Description rendue en HTML par GitHub (déjà assainie côté GitHub).
+    pub body_html: String,
+    pub checks: Vec<Check>,
+    /// Nombre total de checks sur le commit (peut dépasser `checks`, la requête en charge 100 max).
+    pub total_checks: usize,
+}
+
+impl Details {
+    pub fn count(&self, state: CheckState) -> usize {
+        self.checks.iter().filter(|c| c.state == state).count()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pr {
     pub id: String,
