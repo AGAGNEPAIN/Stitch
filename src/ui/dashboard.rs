@@ -8,10 +8,12 @@ use super::icons::gear_icon;
 use super::pr_drawer::PrDrawer;
 use super::settings_dialog::SettingsDialog;
 use super::toast::{Toast, ToastKind, push_toast};
+use super::update_banner::UpdateBanner;
 use crate::SyncState;
 use crate::config::Config;
 use crate::github::Api;
 use crate::model::{self, Action, GroupBy, GroupKind, Pr, View};
+use crate::update::Release;
 use chrono::Utc;
 use dioxus::desktop::use_window;
 use dioxus::prelude::*;
@@ -26,6 +28,7 @@ pub fn Dashboard(
     sync: Signal<SyncState>,
     config: Signal<Config>,
     config_error: Signal<Option<String>>,
+    update: Signal<Option<Release>>,
     on_refresh: EventHandler<()>,
 ) -> Element {
     let mut settings_open = use_signal(|| false);
@@ -308,6 +311,9 @@ pub fn Dashboard(
                         }
                     }
 
+                    if let Some(release) = update() {
+                        UpdateBanner { key: "{release.version}", release }
+                    }
                     if let Some(err) = config_error() {
                         div { class: "banner",
                             "Fichier de réglages illisible, valeurs par défaut utilisées. Ouvre les "

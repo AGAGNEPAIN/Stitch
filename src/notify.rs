@@ -51,6 +51,10 @@ pub fn diff(prev: &[Pr], next: &[Pr]) -> Vec<Notice> {
     out
 }
 
+/// Identifiant de l'app installée. Doit rester identique à `BUNDLE_ID` dans `scripts/bundle-macos.sh`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const BUNDLE_ID: &str = "io.github.agagnepain.pr-viewer";
+
 /// Bundle id utilisé pour les notifications : celui de l'app installée,
 /// ou le Terminal quand l'app tourne via `cargo run` (sinon macOS ignore la notification).
 #[cfg(target_os = "macos")]
@@ -58,7 +62,7 @@ fn bundle_id() -> &'static str {
     let in_bundle = std::env::current_exe()
         .map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
         .unwrap_or(false);
-    if in_bundle { "fr.antoine.pr-viewer" } else { "com.apple.Terminal" }
+    if in_bundle { BUNDLE_ID } else { "com.apple.Terminal" }
 }
 
 /// Déclare l'app auprès du centre de notifications (une seule fois). En cas d'échec,
@@ -124,6 +128,12 @@ mod tests {
     use super::*;
     use crate::model::{Caps, MergeState};
     use chrono::Utc;
+
+    #[test]
+    fn bundle_id_matches_bundle_script() {
+        let script = include_str!("../scripts/bundle-macos.sh");
+        assert!(script.contains(&format!("BUNDLE_ID=\"{BUNDLE_ID}\"")));
+    }
 
     fn pr(id: &str, mine: bool, review: Review, ci: Ci) -> Pr {
         let draft = review == Review::Draft;

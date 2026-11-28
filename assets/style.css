@@ -246,3 +246,7 @@ a.menu-item { color: var(--text); }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0; }
 .md details { margin-bottom: 10px; }
 .md summary { cursor: pointer; color: var(--text-2); }
+
+/* Bandeau de mise à jour */
+.banner.update { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; border-color: var(--accent-line); background: var(--accent-bg); color: var(--accent-text); }
+.banner.update a { margin-left: auto; font-weight: 700; }
