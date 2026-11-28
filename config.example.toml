@@ -1,0 +1,20 @@
+# Copier dans ~/.config/pr-viewer/config.toml — tout est optionnel.
+
+# Limite la recherche à ces organisations GitHub.
+# orgs = ["mon-org"]
+
+# Préfixes de tickets reconnus. Renseigné, la détection devient insensible à la casse
+# (une branche `feat/lw-1482-paiement` est rattachée à LW-1482).
+# ticket_prefixes = ["LW"]
+
+# Lien « Ticket ↗ » dans l'en-tête de chaque feature : la clé est ajoutée à la fin.
+# ticket_url = "https://mon-org.atlassian.net/browse/"
+
+# Intervalle de synchro, en secondes (minimum 10).
+# full_refresh_secs = 30
+
+# Repos décochés au démarrage.
+# hidden_repos = ["libs-design-system"]
+
+# Jeton GitHub. Par défaut : $GITHUB_TOKEN, $GH_TOKEN, puis `gh auth token`.
+# token = "ghp_…"

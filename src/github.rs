@@ -1,0 +1,414 @@
+use crate::config::Config;
+use crate::model::{Caps, Ci, MergeMethod, MergeState, Pr, Review, TicketMatcher};
+use anyhow::{Context, Result, anyhow, bail};
+use chrono::{DateTime, Utc};
+use reqwest::{StatusCode, header};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+use std::process::Command;
+
+const API: &str = "https://api.github.com";
+
+/// Résout le jeton : config, puis variables d'environnement, puis `gh auth token`.
+/// Lancée depuis le Finder, l'app n'a pas le PATH du shell : on essaie les emplacements usuels de `gh`.
+pub fn resolve_token(cfg: &Config) -> Result<String> {
+    if let Some(t) = cfg.token.as_ref().filter(|t| !t.is_empty()) {
+        return Ok(t.clone());
+    }
+    for var in ["GITHUB_TOKEN", "GH_TOKEN"] {
+        if let Ok(t) = std::env::var(var)
+            && !t.is_empty() {
+                return Ok(t);
+            }
+    }
+    for gh in ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "gh"] {
+        if let Ok(out) = Command::new(gh).args(["auth", "token"]).output() {
+            let token = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if out.status.success() && !token.is_empty() {
+                return Ok(token);
+            }
+        }
+    }
+    bail!("Aucun jeton GitHub trouvé. Lance `gh auth login`, ou renseigne `token` dans ~/.config/pr-viewer/config.toml.")
+}
+
+/// Client HTTP authentifié, partagé entre la synchro et les actions.
+#[derive(Clone)]
+pub struct Api {
+    http: reqwest::Client,
+    token: String,
+}
+
+impl Api {
+    pub fn new(token: String) -> Result<Self> {
+        let http = reqwest::Client::builder()
+            .user_agent("pr-viewer")
+            .timeout(std::time::Duration::from_secs(30))
+            .build()?;
+        Ok(Self { http, token })
+    }
+
+    /// Client factice du mode démo : les actions sont simulées.
+    pub fn demo() -> Self {
+        Self { http: reqwest::Client::new(), token: "demo".into() }
+    }
+    pub fn is_demo(&self) -> bool {
+        self.token == "demo"
+    }
+
+    /// Requête ou mutation GraphQL ; les erreurs GraphQL deviennent des `Err` lisibles.
+    pub async fn graphql(&self, query: &str, variables: Value) -> Result<Value> {
+        let res = self
+            .http
+            .post(format!("{API}/graphql"))
+            .bearer_auth(&self.token)
+            .json(&json!({ "query": query, "variables": variables }))
+            .send()
+            .await
+            .context("GitHub injoignable")?;
+        if res.status() == StatusCode::UNAUTHORIZED {
+            bail!("Jeton GitHub refusé (401). Relance `gh auth login`.");
+        }
+        let body: Value = res.error_for_status()?.json().await?;
+        if let Some(errors) = body.get("errors").and_then(Value::as_array).filter(|e| !e.is_empty()) {
+            let msgs: Vec<&str> = errors.iter().filter_map(|e| e["message"].as_str()).collect();
+            bail!("{}", msgs.join(" · "));
+        }
+        body.get("data").cloned().ok_or_else(|| anyhow!("Réponse GitHub sans données"))
+    }
+}
+
+/// État de synchro : le client et la date de dernière modification des notifications.
+pub struct GitHub {
+    pub api: Api,
+    last_modified: Option<String>,
+}
+
+pub struct Snapshot {
+    pub login: String,
+    pub prs: Vec<Pr>,
+}
+
+const QUERY: &str = r#"
+fragment P on PullRequest {
+  id number title body url isDraft createdAt updatedAt headRefName headRefOid additions deletions reviewDecision
+  mergeStateStatus isCrossRepository
+  viewerCanClose viewerCanUpdate viewerCanUpdateBranch viewerCanEnableAutoMerge viewerCanDisableAutoMerge
+  autoMergeRequest { mergeMethod }
+  headRef { id }
+  author { login }
+  repository {
+    name owner { login } viewerPermission viewerDefaultMergeMethod
+    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
+  }
+  reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } ... on Team { slug } } } }
+  latestOpinionatedReviews(first: 20) { nodes { state } }
+  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+}
+query($mine: String!, $review: String!, $reviewed: String!) {
+  viewer { login }
+  mine: search(query: $mine, type: ISSUE, first: 50) { nodes { ...P } }
+  review: search(query: $review, type: ISSUE, first: 50) { nodes { ...P } }
+  reviewed: search(query: $reviewed, type: ISSUE, first: 50) { nodes { ...P } }
+}"#;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Node {
+    id: String,
+    number: u64,
+    title: String,
+    body: String,
+    url: String,
+    is_draft: bool,
+    updated_at: DateTime<Utc>,
+    created_at: DateTime<Utc>,
+    head_ref_name: String,
+    head_ref_oid: String,
+    merge_state_status: String,
+    is_cross_repository: bool,
+    viewer_can_close: bool,
+    viewer_can_update: bool,
+    viewer_can_update_branch: bool,
+    viewer_can_enable_auto_merge: bool,
+    viewer_can_disable_auto_merge: bool,
+    auto_merge_request: Option<Value>,
+    head_ref: Option<IdNode>,
+    additions: u64,
+    deletions: u64,
+    review_decision: Option<String>,
+    author: Option<Login>,
+    repository: Repo,
+    review_requests: Conn<ReviewRequest>,
+    latest_opinionated_reviews: Conn<State>,
+    commits: Conn<CommitNode>,
+}
+#[derive(Deserialize)]
+struct Login {
+    login: String,
+}
+#[derive(Deserialize)]
+struct IdNode {
+    id: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Repo {
+    name: String,
+    owner: Login,
+    viewer_permission: Option<String>,
+    viewer_default_merge_method: String,
+    merge_commit_allowed: bool,
+    squash_merge_allowed: bool,
+    rebase_merge_allowed: bool,
+    delete_branch_on_merge: bool,
+}
+#[derive(Deserialize)]
+struct Conn<T> {
+    nodes: Vec<Option<T>>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewRequest {
+    requested_reviewer: Option<Value>,
+}
+#[derive(Deserialize)]
+struct State {
+    state: String,
+}
+#[derive(Deserialize)]
+struct CommitNode {
+    commit: Commit,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Commit {
+    status_check_rollup: Option<State>,
+}
+
+impl GitHub {
+    pub fn new(token: String) -> Result<Self> {
+        Ok(Self { api: Api::new(token)?, last_modified: None })
+    }
+
+    /// Récupère mes PR, les reviews qui me sont demandées et celles que j'ai déjà reviewées.
+    pub async fn fetch(&self, cfg: &Config) -> Result<Snapshot> {
+        let mut base = "is:pr is:open archived:false".to_string();
+        for org in &cfg.orgs {
+            base.push_str(&format!(" org:{org}"));
+        }
+        let vars = json!({
+            "mine": format!("{base} author:@me"),
+            "review": format!("{base} review-requested:@me"),
+            "reviewed": format!("{base} reviewed-by:@me -author:@me"),
+        });
+        let data = self.api.graphql(QUERY, vars).await?;
+        let login = data["viewer"]["login"].as_str().unwrap_or_default().to_string();
+
+        let matcher = TicketMatcher::new(&cfg.ticket_prefixes);
+        let mut prs: HashMap<String, Pr> = HashMap::new();
+        for (alias, requested) in [("mine", false), ("reviewed", false), ("review", true)] {
+            let nodes = data[alias]["nodes"].as_array().cloned().unwrap_or_default();
+            for raw in nodes {
+                // Les résultats non-PR arrivent sous forme d'objets vides : on les ignore.
+                let Ok(node) = serde_json::from_value::<Node>(raw) else { continue };
+                let pr = to_pr(node, &login, requested, &matcher);
+                prs.insert(pr.id.clone(), pr);
+            }
+        }
+        // Ordre stable : permet de ne pas redessiner l'interface quand rien n'a changé.
+        let mut prs: Vec<Pr> = prs.into_values().collect();
+        prs.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(Snapshot { login, prs })
+    }
+
+    /// Poll léger de /notifications : un 304 ne consomme pas de quota.
+    /// Renvoie (quelque chose a changé ?, délai minimal avant le prochain poll en secondes).
+    pub async fn notifications_changed(&mut self) -> Result<(bool, u64)> {
+        let mut req = self
+            .api
+            .http
+            .get(format!("{API}/notifications"))
+            .bearer_auth(&self.api.token)
+            .header(header::ACCEPT, "application/vnd.github+json");
+        if let Some(lm) = &self.last_modified {
+            req = req.header(header::IF_MODIFIED_SINCE, lm);
+        }
+        let res = req.send().await?;
+        let interval = res
+            .headers()
+            .get("x-poll-interval")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(60u64);
+        match res.status() {
+            StatusCode::NOT_MODIFIED => Ok((false, interval)),
+            s if s.is_success() => {
+                let first = self.last_modified.is_none();
+                self.last_modified = res
+                    .headers()
+                    .get(header::LAST_MODIFIED)
+                    .and_then(|v| v.to_str().ok())
+                    .map(String::from);
+                // Le premier appel sert de référence : rien n'a « changé » depuis le chargement initial.
+                Ok((!first, interval))
+            }
+            // Jeton sans accès aux notifications (ex. fine-grained) : on retombe sur le rechargement périodique.
+            StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED => Ok((false, interval.max(120))),
+            s => bail!("/notifications a répondu {s}"),
+        }
+    }
+}
+
+fn to_pr(n: Node, me: &str, requested: bool, matcher: &TicketMatcher) -> Pr {
+    let author = n.author.map(|a| a.login).unwrap_or_else(|| "ghost".into());
+    let mine = author.eq_ignore_ascii_case(me);
+    let approvals = n
+        .latest_opinionated_reviews
+        .nodes
+        .iter()
+        .flatten()
+        .filter(|r| r.state == "APPROVED")
+        .count();
+    let pending: Vec<String> = n
+        .review_requests
+        .nodes
+        .iter()
+        .flatten()
+        .filter_map(|r| r.requested_reviewer.as_ref())
+        .filter_map(|v| v.get("login").or_else(|| v.get("slug")).and_then(Value::as_str))
+        .map(String::from)
+        .collect();
+
+    let review = if requested && !mine {
+        Review::RequestedFromMe
+    } else if n.is_draft {
+        Review::Draft
+    } else {
+        match n.review_decision.as_deref() {
+            Some("CHANGES_REQUESTED") => Review::ChangesRequested,
+            Some("APPROVED") => Review::Approved(approvals.max(1)),
+            _ if approvals > 0 && pending.is_empty() => Review::Approved(approvals),
+            _ => Review::Pending(pending),
+        }
+    };
+
+    let ci = n
+        .commits
+        .nodes
+        .into_iter()
+        .flatten()
+        .next()
+        .and_then(|c| c.commit.status_check_rollup)
+        .map(|s| match s.state.as_str() {
+            "SUCCESS" => Ci::Ok,
+            "FAILURE" | "ERROR" => Ci::Fail,
+            _ => Ci::Running,
+        })
+        .unwrap_or(Ci::None);
+
+    let repo = &n.repository;
+    let mut merge_methods = Vec::new();
+    for (allowed, m) in [
+        (repo.squash_merge_allowed, MergeMethod::Squash),
+        (repo.merge_commit_allowed, MergeMethod::Merge),
+        (repo.rebase_merge_allowed, MergeMethod::Rebase),
+    ] {
+        if allowed {
+            merge_methods.push(m);
+        }
+    }
+    let default_method = MergeMethod::parse(&repo.viewer_default_merge_method)
+        .filter(|m| merge_methods.contains(m))
+        .or(merge_methods.first().copied())
+        .unwrap_or(MergeMethod::Merge);
+    let caps = Caps {
+        can_merge: matches!(repo.viewer_permission.as_deref(), Some("WRITE" | "MAINTAIN" | "ADMIN")),
+        can_close: n.viewer_can_close,
+        can_update: n.viewer_can_update,
+        can_update_branch: n.viewer_can_update_branch,
+        can_enable_auto_merge: n.viewer_can_enable_auto_merge,
+        can_disable_auto_merge: n.viewer_can_disable_auto_merge,
+        auto_merge: n.auto_merge_request.is_some(),
+        merge_methods,
+        default_method,
+        delete_branch_on_merge: repo.delete_branch_on_merge,
+        head_ref_id: if n.is_cross_repository { None } else { n.head_ref.map(|r| r.id) },
+        head_oid: n.head_ref_oid.clone(),
+        merge_state: MergeState::parse(&n.merge_state_status),
+    };
+
+    Pr {
+        caps,
+        draft: n.is_draft,
+        ticket: matcher.extract(&n.title, &n.head_ref_name),
+        refs: crate::model::parse_refs(&n.body, &n.repository.owner.login, &n.repository.name),
+        linked: Vec::new(),
+        owner: n.repository.owner.login,
+        id: n.id,
+        number: n.number,
+        title: n.title,
+        url: n.url,
+        repo: n.repository.name,
+        branch: n.head_ref_name,
+        author,
+        mine,
+        review,
+        ci,
+        additions: n.additions,
+        deletions: n.deletions,
+        updated_at: n.updated_at,
+        created_at: n.created_at,
+    }
+}
+
+/// Données fictives pour tester l'interface sans GitHub : `PR_VIEWER_DEMO=1 cargo run`.
+pub fn demo_snapshot() -> Snapshot {
+    let now = Utc::now();
+    let m = TicketMatcher::new(&[]);
+    let mk = |n: u64, repo: &str, title: &str, branch: &str, author: &str, review: Review, ci: Ci, add: u64, del: u64, mins: i64| Pr {
+        id: format!("{repo}#{n}"),
+        number: n,
+        title: title.into(),
+        url: format!("https://github.com/acme/{repo}/pull/{n}"),
+        owner: "acme".into(),
+        repo: repo.into(),
+        branch: branch.into(),
+        author: author.into(),
+        refs: Vec::new(),
+        linked: Vec::new(),
+        mine: author == "antoine",
+        ticket: m.extract(title, branch),
+        draft: review == Review::Draft,
+        caps: Caps::demo(review == Review::Draft),
+        review,
+        ci,
+        additions: add,
+        deletions: del,
+        updated_at: now - chrono::Duration::minutes(mins),
+        created_at: now - chrono::Duration::minutes(mins + 1440),
+    };
+    let link = |mut p: Pr, refs: &[(&str, u64)]| {
+        p.refs = refs.iter().map(|(r, n)| crate::model::PrRef::new("acme", r, *n)).collect();
+        p
+    };
+    Snapshot {
+        login: "antoine".into(),
+        prs: vec![
+            // Sans ticket : liées uniquement par leur description.
+            link(mk(1911, "front", "feat: bandeau de consentement cookies", "feat/cookies", "julie", Review::RequestedFromMe, Ci::Ok, 184, 20, 45), &[("api", 2350)]),
+            mk(2350, "api", "feat: endpoint de consentement", "feat/consent", "julie", Review::Approved(1), Ci::Ok, 92, 8, 90),
+            // Sans ticket, mais cite une PR de LW-1517 : rejoint la feature.
+            link(mk(415, "back-office", "feat: écran de validation des justificatifs", "feat/validation", "karim", Review::RequestedFromMe, Ci::Ok, 210, 31, 600), &[("api", 2331)]),
+            mk(2318, "api", "feat: [LW-1482] échéancier de paiement", "feat/LW-1482-paiement", "antoine", Review::Approved(2), Ci::Ok, 412, 37, 2880),
+            mk(1904, "front", "feat: choix du paiement en 3 fois", "feat/LW-1482-checkout", "antoine", Review::ChangesRequested, Ci::Ok, 268, 54, 2700),
+            mk(877, "back-office", "LW-1482 suivi des échéances", "x", "julie", Review::RequestedFromMe, Ci::Running, 133, 12, 0),
+            mk(2331, "api", "feat: LW-1517 upload des justificatifs", "y", "karim", Review::RequestedFromMe, Ci::Fail, 287, 19, 1440),
+            mk(412, "workers", "feat: miniatures PDF", "feature/LW-1517-thumbs", "karim", Review::RequestedFromMe, Ci::Ok, 96, 4, 1400),
+            mk(881, "back-office", "wip: LW-1530 vue semaine", "z", "antoine", Review::Draft, Ci::Ok, 540, 210, 180),
+            mk(2340, "api", "feat: LW-1530 disponibilités par créneau", "w", "antoine", Review::Pending(vec!["theo".into()]), Ci::Ok, 158, 22, 360),
+            mk(2342, "api", "chore(deps): bump axios", "dependabot/npm/axios", "dependabot", Review::Pending(vec![]), Ci::Ok, 3, 3, 600),
+        ],
+    }
+}
