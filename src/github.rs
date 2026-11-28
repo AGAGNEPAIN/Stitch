@@ -393,21 +393,26 @@ pub fn demo_snapshot() -> Snapshot {
         p.refs = refs.iter().map(|(r, n)| crate::model::PrRef::new("acme", r, *n)).collect();
         p
     };
+    let state = |mut p: Pr, st: MergeState, auto: bool| {
+        p.caps.merge_state = st;
+        p.caps.auto_merge = auto;
+        p
+    };
     Snapshot {
         login: "antoine".into(),
         prs: vec![
             // Sans ticket : liées uniquement par leur description.
-            link(mk(1911, "front", "feat: bandeau de consentement cookies", "feat/cookies", "julie", Review::RequestedFromMe, Ci::Ok, 184, 20, 45), &[("api", 2350)]),
-            mk(2350, "api", "feat: endpoint de consentement", "feat/consent", "julie", Review::Approved(1), Ci::Ok, 92, 8, 90),
+            link(mk(1911, "front", "feat: bandeau de consentement cookies", "feat/cookies", "antoine", Review::Approved(1), Ci::Ok, 184, 20, 45), &[("api", 2350)]),
+            mk(2350, "api", "feat: endpoint de consentement", "feat/consent", "antoine", Review::Approved(2), Ci::Ok, 92, 8, 90),
             // Sans ticket, mais cite une PR de LW-1517 : rejoint la feature.
             link(mk(415, "back-office", "feat: écran de validation des justificatifs", "feat/validation", "karim", Review::RequestedFromMe, Ci::Ok, 210, 31, 600), &[("api", 2331)]),
             mk(2318, "api", "feat: [LW-1482] échéancier de paiement", "feat/LW-1482-paiement", "antoine", Review::Approved(2), Ci::Ok, 412, 37, 2880),
-            mk(1904, "front", "feat: choix du paiement en 3 fois", "feat/LW-1482-checkout", "antoine", Review::ChangesRequested, Ci::Ok, 268, 54, 2700),
+            state(mk(1904, "front", "feat: choix du paiement en 3 fois", "feat/LW-1482-checkout", "antoine", Review::ChangesRequested, Ci::Ok, 268, 54, 2700), MergeState::Dirty, false),
             mk(877, "back-office", "LW-1482 suivi des échéances", "x", "julie", Review::RequestedFromMe, Ci::Running, 133, 12, 0),
             mk(2331, "api", "feat: LW-1517 upload des justificatifs", "y", "karim", Review::RequestedFromMe, Ci::Fail, 287, 19, 1440),
             mk(412, "workers", "feat: miniatures PDF", "feature/LW-1517-thumbs", "karim", Review::RequestedFromMe, Ci::Ok, 96, 4, 1400),
             mk(881, "back-office", "wip: LW-1530 vue semaine", "z", "antoine", Review::Draft, Ci::Ok, 540, 210, 180),
-            mk(2340, "api", "feat: LW-1530 disponibilités par créneau", "w", "antoine", Review::Pending(vec!["theo".into()]), Ci::Ok, 158, 22, 360),
+            state(mk(2340, "api", "feat: LW-1530 disponibilités par créneau", "w", "antoine", Review::Pending(vec!["theo".into()]), Ci::Ok, 158, 22, 360), MergeState::Behind, true),
             mk(2342, "api", "chore(deps): bump axios", "dependabot/npm/axios", "dependabot", Review::Pending(vec![]), Ci::Ok, 3, 3, 600),
         ],
     }

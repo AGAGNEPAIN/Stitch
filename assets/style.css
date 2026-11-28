@@ -96,9 +96,15 @@ button { font: inherit; cursor: pointer; }
 .cell-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cell-repo { font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-repo .branch { color: var(--text-3); }
-.cell-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-title { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }
+.cell-title a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cell-title .num, .cell-title .badge { flex: none; }
 .cell-title a { color: var(--text); }
 .num { font-family: var(--mono); font-size: 12px; color: var(--text-3); margin-left: 6px; }
+.badge { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 9999px; font-size: 11px; font-weight: 700; vertical-align: 1px; border: 1px solid; }
+.badge.fail { background: #3c0c0c; border-color: #7e1e1e; color: var(--fail-text); }
+.badge.warn { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
+.badge.info { background: #172154; border-color: #2e4199; color: #dbe8fe; }
 .author { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13px; overflow: hidden; white-space: nowrap; }
 .avatar { width: 22px; height: 22px; flex: none; border-radius: 9999px; background: var(--line); display: grid; place-items: center;
   font-size: 10px; font-weight: 700; color: var(--text); text-transform: uppercase; }
@@ -142,6 +148,7 @@ a.menu-item { color: var(--text); }
   padding: 20px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 16px rgba(0,0,0,.5);
   display: flex; flex-direction: column; gap: 14px; }
 .dialog h2 { margin: 0; font-size: 17px; font-weight: 900; }
+.dialog h2 .sub { margin-left: 6px; font-size: 14px; font-weight: 400; color: var(--text-2); }
 .dialog h2 .mono { margin-left: 6px; font-size: 14px; font-weight: 400; color: var(--text-2); }
 .dialog-pr { margin: -6px 0 0; color: var(--text-2); }
 .methods { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -167,3 +174,25 @@ a.menu-item { color: var(--text); }
   box-shadow: 0 2px 16px rgba(0,0,0,.5); animation: rise .2s ease-out; }
 .toast.error { background: var(--warn-bg); border-color: var(--warn-line); color: var(--warn-text); }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* Merge de feature */
+.btn-merge:disabled { opacity: .45; cursor: default; border-color: var(--line); background: transparent; color: var(--text-2); }
+.plan { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; color: var(--text-3); }
+.plan li { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 10px; align-items: baseline; }
+.plan .mono { font-size: 12px; color: var(--text-2); }
+.plan-title { color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-method { font-size: 12px; color: var(--text-3); }
+
+
+/* Réglages */
+.link-btn { display: inline-flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--text-2); font-size: 12px; }
+.link-btn:hover { color: var(--text); }
+.link-btn.inline { font-size: inherit; color: inherit; text-decoration: underline; }
+.dialog.settings { top: 6vh; width: min(520px, calc(100vw - 40px)); max-height: 88vh; overflow-y: auto; gap: 12px; }
+.settings-section { margin-top: 6px; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); font-weight: 700; }
+.field input { height: 36px; padding: 0 10px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.field input:focus { outline: none; border-color: var(--text-3); }
+.help { font-size: 12px; color: var(--text-3); margin: 0; }
+.field input::placeholder, .search input::placeholder, .field textarea::placeholder { color: var(--text-3); }
+.dialog.settings { gap: 10px; }
+.dialog.settings .dialog-actions { position: sticky; bottom: -20px; margin: 4px -20px -20px; padding: 12px 20px 20px; background: var(--surface); border-top: 1px solid var(--line); }
