@@ -19,6 +19,8 @@ pub struct Config {
     pub hidden_repos: Vec<String>,
     /// Notifications macOS (review demandée, CI en échec, PR approuvée…).
     pub notifications: bool,
+    /// Prévient quand une nouvelle version est publiée sur GitHub (une requête publique par jour).
+    pub check_updates: bool,
 }
 
 impl Default for Config {
@@ -31,6 +33,7 @@ impl Default for Config {
             full_refresh_secs: 30,
             hidden_repos: Vec::new(),
             notifications: true,
+            check_updates: true,
         }
     }
 }
@@ -80,6 +83,7 @@ mod tests {
             full_refresh_secs: 45,
             hidden_repos: vec!["docs".into()],
             notifications: false,
+            check_updates: false,
             token: None,
         };
         let text = toml::to_string_pretty(&cfg).unwrap();
