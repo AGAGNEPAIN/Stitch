@@ -39,7 +39,6 @@ shot par-feature      "vue « Toutes », regroupement par feature (badges Confli
 shot actions          "menu ⋯ ouvert sur une PR (merger, approuver, auto-merge…)"
 shot merge-feature    "dialogue « Merger la feature » ouvert (groupe « PR liées »)"
 shot reglages         "panneau Réglages ouvert (bouton ⚙ en haut à droite)"
-shot barre-de-menus   "barre de menus : l'icône avec son compteur" region
 
 pkill -x pr-viewer 2>/dev/null || true
 echo
