@@ -15,6 +15,7 @@ pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_sav
     let mut ticket_url = use_signal(|| config.ticket_url.clone().unwrap_or_default());
     let mut interval = use_signal(|| config.full_refresh_secs.to_string());
     let mut notifications = use_signal(|| config.notifications);
+    let mut check_updates = use_signal(|| config.check_updates);
     let mut token = use_signal(|| config.token.clone().unwrap_or_default());
     let mut error = use_signal(|| None::<String>);
 
@@ -38,6 +39,7 @@ pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_sav
             ticket_url: (!url.is_empty()).then_some(url),
             full_refresh_secs: secs,
             notifications: notifications(),
+            check_updates: check_updates(),
             token: (!token.is_empty()).then_some(token),
             ..config.clone()
         });
@@ -87,6 +89,10 @@ pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_sav
             label { class: "radio",
                 input { r#type: "checkbox", checked: notifications(), onchange: move |e| notifications.set(e.checked()) }
                 "Notifications macOS (review demandée, CI en échec, PR approuvée…)"
+            }
+            label { class: "radio",
+                input { r#type: "checkbox", checked: check_updates(), onchange: move |e| check_updates.set(e.checked()) }
+                "Prévenir quand une nouvelle version est disponible"
             }
             div { class: "test-row",
                 button { class: "btn small", onclick: move |_| on_test.call(()), "Envoyer une notification de test" }

@@ -34,6 +34,7 @@ Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en 
 - 📣 **Notifications macOS** : review demandée, CI en échec, PR approuvée ou prête à merger, changements demandés, conflits. Un clic ouvre la PR.
 - ⚙️ **Réglages dans l'app** : organisations, préfixes de tickets, intervalle de synchro, notifications… appliqués à chaud.
 - 🔔 **Barre de menus** : le nombre de PR à traiter s'affiche à côté de l'icône. Fermer la fenêtre la masque, l'app reste là.
+- 🆕 **Mises à jour** : un bandeau t'avertit quand une nouvelle version est publiée (désactivable dans les Réglages).
 - 🌙 **Thème sombre** soigné, natif, léger (Rust, pas d'Electron).
 
 ## En images
@@ -52,7 +53,13 @@ Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en 
   </tr>
 </table>
 
-## Installation en 3 commandes
+## Télécharger
+
+Récupère le `.dmg` de la [dernière release](https://github.com/AGAGNEPAIN/pr-viewer/releases/latest) (Mac Apple Silicon), glisse **PR viewer** dans Applications, puis connecte-toi avec `gh auth login` (ou renseigne un jeton dans les Réglages).
+
+> L'app n'est pas notarisée par Apple : au premier lancement, fais un clic droit sur l'app › **Ouvrir**, puis confirme.
+
+## Compiler depuis les sources (3 commandes)
 
 ```sh
 gh auth login                                              # le jeton est repris de `gh auth token`
@@ -90,6 +97,7 @@ Tout se règle dans l'app : bouton **⚙ Réglages** en haut à droite. Les chan
 | `full_refresh_secs = 30` | intervalle de synchro (minimum 10) |
 | `hidden_repos = ["…"]` | repos décochés au démarrage |
 | `notifications = true` | notifications macOS |
+| `check_updates = true` | prévient quand une nouvelle version est publiée (une requête publique par jour) |
 | `token = "ghp_…"` | jeton GitHub (par défaut `$GITHUB_TOKEN`, `$GH_TOKEN`, puis `gh auth token`) |
 
 ## Les actions, en détail
@@ -112,10 +120,20 @@ cargo test         # tests du regroupement et de l'extraction de ticket
 | `src/main.rs` | fenêtre, icône de barre de menus, boucle de synchro |
 | `src/github.rs` | jeton, requête GraphQL (3 recherches en un appel), détails d'une PR à la demande (description, checks), poll des notifications, données de démo |
 | `src/github/actions.rs` | mutations GitHub (merge, close, approve, auto-merge…) |
+| `src/update.rs` | vérification de la dernière release GitHub (+ tests) |
 | `src/notify.rs` | détection des changements entre synchros, notifications macOS |
 | `src/model.rs` | modèle de PR, statuts, extraction de ticket et des liens, vues, regroupement, plan de merge (+ tests) |
 | `src/ui/` | un composant Dioxus par fichier, nommé d'après lui (`dashboard`, `group_card`, `pr_row`, `pr_drawer`, `action_menu`, dialogues, `toast`…) |
 | `assets/style.css` | thème sombre |
+| `scripts/` | `bundle-macos.sh` (app), `make-dmg.sh` (.dmg), `screenshots.sh` (captures) |
+| `.github/workflows/release.yml` | publie le .dmg sur GitHub à chaque tag `v*` |
+
+### Publier une version
+
+1. Mets à jour `version` dans `Cargo.toml` (puis `cargo build` pour `Cargo.lock`), commit, merge sur `main`.
+2. `git tag v0.2.0 && git push origin v0.2.0`
+
+Le workflow [`release.yml`](.github/workflows/release.yml) vérifie que le tag correspond à `Cargo.toml`, lance les tests, construit le `.dmg` et le publie sur la page Releases. Un tag avec suffixe (`v0.2.0-beta.1`) est publié comme préversion : l'app ne la propose pas en mise à jour.
 
 ### Régénérer les captures
 

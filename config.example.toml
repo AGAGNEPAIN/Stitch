@@ -19,5 +19,8 @@
 # Notifications macOS (review demandée, CI en échec, PR approuvée, conflits…).
 # notifications = true
 
+# Prévient quand une nouvelle version est publiée (une requête publique à GitHub par jour).
+# check_updates = true
+
 # Jeton GitHub. Par défaut : $GITHUB_TOKEN, $GH_TOKEN, puis `gh auth token`.
 # token = "ghp_…"
