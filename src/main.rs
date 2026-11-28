@@ -5,6 +5,7 @@ mod actions;
 mod config;
 mod github;
 mod model;
+mod notify;
 mod ui;
 
 use config::Config;
@@ -53,9 +54,10 @@ pub struct SyncState {
 
 #[component]
 fn App() -> Element {
-    let config = use_hook(Config::load);
-    let cfg = config.clone().unwrap_or_default();
-    let config_error = config.err();
+    // La config est un signal : les réglages modifiés dans l'app s'appliquent sans redémarrer.
+    let loaded = use_hook(Config::load);
+    let config = use_signal(|| loaded.clone().unwrap_or_default());
+    let config_error = use_signal(|| loaded.clone().err());
 
     let prs = use_signal(Vec::<Pr>::new);
     let login = use_signal(String::new);
@@ -65,9 +67,8 @@ fn App() -> Element {
 
     // Boucle de synchro : poll des notifications + rechargement complet périodique.
     use_future({
-        let cfg = cfg.clone();
         let notify = notify.clone();
-        move || sync_loop(cfg.clone(), config_error.clone(), prs, login, api, sync, notify.clone())
+        move || sync_loop(config, Shared { prs, login, api, sync }, notify.clone())
     });
 
     // Icône dans la barre de menus, avec le nombre de PR à traiter à côté.
@@ -111,22 +112,22 @@ fn App() -> Element {
 
     rsx! {
         style { {CSS} }
-        ui::Dashboard { prs, login, api, sync, cfg, on_refresh }
+        ui::Dashboard { prs, login, api, sync, config, config_error, on_refresh }
     }
 }
 
-async fn sync_loop(
-    cfg: Config,
-    config_error: Option<String>,
-    mut prs: Signal<Vec<Pr>>,
-    mut login: Signal<String>,
-    mut api: Signal<Option<Api>>,
-    mut sync: Signal<SyncState>,
-    notify: Arc<Notify>,
-) {
-    if let Some(e) = config_error {
-        return sync.set(SyncState { error: Some(e), ..Default::default() });
-    }
+/// Signaux alimentés par la boucle de synchro.
+#[derive(Clone, Copy)]
+struct Shared {
+    prs: Signal<Vec<Pr>>,
+    login: Signal<String>,
+    api: Signal<Option<Api>>,
+    sync: Signal<SyncState>,
+}
+
+async fn sync_loop(config: Signal<Config>, shared: Shared, notify: Arc<Notify>) {
+    let Shared { mut prs, mut login, mut api, mut sync } = shared;
+
     if std::env::var_os("PR_VIEWER_DEMO").is_some() {
         api.set(Some(Api::demo()));
         let snap = github::demo_snapshot();
@@ -134,23 +135,40 @@ async fn sync_loop(
         prs.set(snap.prs);
         return sync.set(SyncState { last_ok: Some(chrono::Utc::now()), ..Default::default() });
     }
-    let token = match github::resolve_token(&cfg) {
-        Ok(t) => t,
-        Err(e) => return sync.set(SyncState { error: Some(e.to_string()), ..Default::default() }),
-    };
-    let mut gh = match GitHub::new(token) {
-        Ok(gh) => gh,
-        Err(e) => return sync.set(SyncState { error: Some(e.to_string()), ..Default::default() }),
-    };
-    api.set(Some(gh.api.clone()));
 
-    let full_every = Duration::from_secs(cfg.full_refresh_secs.max(10));
+    // Client GitHub, avec le réglage de jeton qui a servi à le créer (recréé si ce réglage change).
+    let mut client: Option<(Option<String>, GitHub)> = None;
     let mut poll_every = Duration::from_secs(60);
     let mut last_full: Option<Instant> = None;
     let mut last_poll = Instant::now();
     let mut force = true;
 
     loop {
+        let cfg = config.peek().clone();
+        let full_every = Duration::from_secs(cfg.full_refresh_secs.max(10));
+
+        if client.as_ref().is_none_or(|(token, _)| *token != cfg.token) {
+            match github::resolve_token(&cfg).and_then(GitHub::new) {
+                Ok(gh) => {
+                    api.set(Some(gh.api.clone()));
+                    client = Some((cfg.token.clone(), gh));
+                    last_full = None;
+                    force = true;
+                }
+                Err(e) => {
+                    client = None;
+                    sync.set(SyncState { error: Some(e.to_string()), ..Default::default() });
+                    // Nouvel essai après un enregistrement des réglages, ou dans une minute.
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(60)) => {}
+                        _ = notify.notified() => {}
+                    }
+                    continue;
+                }
+            }
+        }
+        let Some((_, gh)) = client.as_mut() else { continue };
+
         let due = last_full.is_none_or(|t| t.elapsed() >= full_every);
         // Entre deux rechargements complets, le poll des notifications peut déclencher une synchro anticipée.
         if !force && !due && last_poll.elapsed() >= poll_every {
@@ -171,6 +189,20 @@ async fn sync_loop(
                 Ok(snap) => {
                     if *login.peek() != snap.login {
                         login.set(snap.login);
+                    }
+                    if !first && cfg.notifications {
+                        let notices = notify::diff(&prs.peek(), &snap.prs);
+                        if notices.len() > 4 {
+                            // Après une longue veille, un résumé plutôt qu'une rafale.
+                            notify::send(notify::Notice {
+                                title: "PR viewer",
+                                subtitle: format!("{} changements sur tes PR", notices.len()),
+                                body: notices.iter().map(|n| n.title).collect::<Vec<_>>().join(", "),
+                                url: "https://github.com/pulls".into(),
+                            });
+                        } else {
+                            notices.into_iter().for_each(notify::send);
+                        }
                     }
                     if *prs.peek() != snap.prs {
                         prs.set(snap.prs);

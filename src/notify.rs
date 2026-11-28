@@ -1,0 +1,142 @@
+//! Notifications macOS sur les changements importants entre deux synchros.
+
+use crate::model::{Ci, MergeState, Pr, Review};
+use std::collections::HashMap;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Notice {
+    pub title: &'static str,
+    /// « api#2318 · julie »
+    pub subtitle: String,
+    pub body: String,
+    pub url: String,
+}
+
+/// Compare deux synchros et renvoie ce qui mérite une notification.
+pub fn diff(prev: &[Pr], next: &[Pr]) -> Vec<Notice> {
+    let before: HashMap<&str, &Pr> = prev.iter().map(|p| (p.id.as_str(), p)).collect();
+    let mut out = Vec::new();
+    for pr in next {
+        let old = before.get(pr.id.as_str()).copied();
+        let notice = |title: &'static str| Notice {
+            title,
+            subtitle: if pr.mine { pr.short_ref() } else { format!("{} · {}", pr.short_ref(), pr.author) },
+            body: pr.title.clone(),
+            url: pr.url.clone(),
+        };
+
+        // Nouvelle demande de review (nouvelle PR ou review redemandée).
+        if pr.requested_from_me() && !old.is_some_and(|o| o.requested_from_me()) {
+            out.push(notice("Review demandée"));
+            continue;
+        }
+        let (true, Some(old)) = (pr.mine, old) else { continue };
+
+        if pr.ci == Ci::Fail && old.ci != Ci::Fail {
+            out.push(notice("CI en échec"));
+        }
+        if pr.caps.merge_state == MergeState::Dirty && old.caps.merge_state != MergeState::Dirty {
+            out.push(notice("Conflits à résoudre"));
+        }
+        let was_approved = matches!(old.review, Review::Approved(_));
+        if pr.ready() && !old.ready() {
+            out.push(notice("Prête à merger"));
+        } else if matches!(pr.review, Review::Approved(_)) && !was_approved {
+            out.push(notice("PR approuvée"));
+        }
+        if pr.review == Review::ChangesRequested && old.review != Review::ChangesRequested {
+            out.push(notice("Changements demandés"));
+        }
+    }
+    out
+}
+
+/// Bundle id utilisé pour les notifications : celui de l'app installée,
+/// ou le Terminal quand l'app tourne via `cargo run` (sinon macOS ignore la notification).
+#[cfg(target_os = "macos")]
+fn bundle_id() -> &'static str {
+    let in_bundle = std::env::current_exe()
+        .map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
+        .unwrap_or(false);
+    if in_bundle { "fr.antoine.pr-viewer" } else { "com.apple.Terminal" }
+}
+
+/// Envoie la notification ; un clic ouvre la PR dans le navigateur.
+#[cfg(target_os = "macos")]
+pub fn send(n: Notice) {
+    use mac_notification_sys::{Notification, NotificationResponse, set_application};
+    // Chaque notification attend un éventuel clic : un thread dédié pour ne pas bloquer l'interface.
+    std::thread::spawn(move || {
+        let _ = set_application(bundle_id()); // n'agit qu'au premier appel
+        let response = Notification::new()
+            .title(n.title)
+            .subtitle(&n.subtitle)
+            .message(&n.body)
+            .wait_for_click(true)
+            .send();
+        if let Ok(NotificationResponse::Click) = response {
+            let _ = std::process::Command::new("open").arg(&n.url).status();
+        }
+    });
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn send(n: Notice) {
+    eprintln!("[notification] {} — {} — {}", n.title, n.subtitle, n.body);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{Caps, MergeState};
+    use chrono::Utc;
+
+    fn pr(id: &str, mine: bool, review: Review, ci: Ci) -> Pr {
+        let draft = review == Review::Draft;
+        Pr {
+            id: id.into(),
+            number: 1,
+            title: "titre".into(),
+            url: "https://github.com/acme/api/pull/1".into(),
+            owner: "acme".into(),
+            repo: "api".into(),
+            branch: "b".into(),
+            author: if mine { "me".into() } else { "julie".into() },
+            mine,
+            review,
+            ci,
+            additions: 0,
+            deletions: 0,
+            updated_at: Utc::now(),
+            created_at: Utc::now(),
+            ticket: None,
+            draft,
+            caps: Caps::demo(draft),
+            refs: vec![],
+            linked: vec![],
+        }
+    }
+
+    #[test]
+    fn notifies_meaningful_changes_only() {
+        let prev = vec![
+            pr("a", true, Review::Pending(vec![]), Ci::Running),
+            pr("b", true, Review::Pending(vec![]), Ci::Ok),
+            pr("c", false, Review::RequestedFromMe, Ci::Ok),
+        ];
+        let mut conflict = pr("b", true, Review::Pending(vec![]), Ci::Ok);
+        conflict.caps.merge_state = MergeState::Dirty;
+        let next = vec![
+            pr("a", true, Review::Approved(1), Ci::Ok), // approuvée + verte → « Prête à merger » seulement
+            conflict,
+            pr("c", false, Review::RequestedFromMe, Ci::Fail), // déjà demandée, CI d'un autre : rien
+            pr("d", false, Review::RequestedFromMe, Ci::Ok),   // nouvelle demande
+        ];
+        let titles: Vec<&str> = diff(&prev, &next).iter().map(|n| n.title).collect();
+        assert_eq!(titles, vec!["Prête à merger", "Conflits à résoudre", "Review demandée"]);
+
+        let failing = vec![pr("a", true, Review::ChangesRequested, Ci::Fail)];
+        let titles: Vec<&str> = diff(&prev[..1], &failing).iter().map(|n| n.title).collect();
+        assert_eq!(titles, vec!["CI en échec", "Changements demandés"]);
+    }
+}
