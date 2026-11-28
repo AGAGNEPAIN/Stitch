@@ -406,7 +406,10 @@ pub struct Group {
     /// Clé de ticket (Ticket) ou nom du repo (Repo).
     pub key: Option<String>,
     pub title: String,
+    /// PR affichées (filtrées par la vue).
     pub prs: Vec<Pr>,
+    /// Toutes les PR de la feature, quelle que soit la vue (vide hors mode Feature).
+    pub members: Vec<Pr>,
 }
 
 impl Group {
@@ -535,7 +538,14 @@ pub fn group(all: &[Pr], by: GroupBy, keep: impl Fn(&Pr) -> bool) -> Vec<Group> 
         GroupBy::List => {
             let mut all = prs;
             sort_prs(&mut all);
-            return vec![Group { id: "__all".into(), kind: GroupKind::Rest, key: None, title: "Toutes les PR".into(), prs: all }];
+            return vec![Group {
+                id: "__all".into(),
+                kind: GroupKind::Rest,
+                key: None,
+                title: "Toutes les PR".into(),
+                prs: all,
+                members: Vec::new(),
+            }];
         }
         GroupBy::Repo => {
             let mut map: HashMap<String, Vec<Pr>> = HashMap::new();
@@ -545,7 +555,7 @@ pub fn group(all: &[Pr], by: GroupBy, keep: impl Fn(&Pr) -> bool) -> Vec<Group> 
             map.into_iter()
                 .map(|(repo, mut prs)| {
                     sort_prs(&mut prs);
-                    Group { id: format!("repo:{repo}"), kind: GroupKind::Repo, key: Some(repo.clone()), title: repo, prs }
+                    Group { id: format!("repo:{repo}"), kind: GroupKind::Repo, key: Some(repo.clone()), title: repo, prs, members: Vec::new() }
                 })
                 .collect()
         }
@@ -563,7 +573,7 @@ pub fn group(all: &[Pr], by: GroupBy, keep: impl Fn(&Pr) -> bool) -> Vec<Group> 
                     None => (format!("link:{}", first.short_ref()), GroupKind::Linked),
                 };
                 let single = ticket.is_none() && members.len() == 1;
-                let mut shown: Vec<Pr> = members.into_iter().filter(|p| keep(p)).collect();
+                let mut shown: Vec<Pr> = members.iter().filter(|p| keep(p)).cloned().collect();
                 if shown.is_empty() {
                     continue;
                 }
@@ -572,11 +582,11 @@ pub fn group(all: &[Pr], by: GroupBy, keep: impl Fn(&Pr) -> bool) -> Vec<Group> 
                     continue;
                 }
                 sort_prs(&mut shown);
-                groups.push(Group { id, kind, key: ticket, title, prs: shown });
+                groups.push(Group { id, kind, key: ticket, title, prs: shown, members });
             }
             if !rest.is_empty() {
                 sort_prs(&mut rest);
-                groups.push(Group { id: "__none".into(), kind: GroupKind::Rest, key: None, title: NO_TICKET.into(), prs: rest });
+                groups.push(Group { id: "__none".into(), kind: GroupKind::Rest, key: None, title: NO_TICKET.into(), prs: rest, members: Vec::new() });
             }
             groups
         }
@@ -589,6 +599,70 @@ pub fn group(all: &[Pr], by: GroupBy, keep: impl Fn(&Pr) -> bool) -> Vec<Group> 
             .then(b.latest().cmp(&a.latest()))
     });
     groups
+}
+
+/// Ordre et faisabilité du merge d'une feature complète.
+///
+/// Toutes les PR doivent être prêtes : ni brouillon, ni conflit, ni bloquée, CI verte, pas de review
+/// en attente de ma part, et droit d'écriture sur chaque repo.
+/// Une PR qui en cite une autre passe après elle : la PR back avant la PR front qui la référence.
+pub fn feature_merge_plan(members: &[Pr]) -> Result<Vec<Pr>, String> {
+    if members.len() < 2 {
+        return Err("Une seule PR dans la feature".into());
+    }
+    for p in members {
+        let why = if p.draft {
+            Some("brouillon")
+        } else if !p.caps.can_merge {
+            Some("pas de droit d’écriture sur le repo")
+        } else if p.review == Review::ChangesRequested {
+            Some("changements demandés")
+        } else if p.review == Review::RequestedFromMe {
+            Some("ta review est attendue")
+        } else if p.ci == Ci::Fail {
+            Some("CI en échec")
+        } else if p.ci == Ci::Running {
+            Some("CI en cours")
+        } else {
+            match p.caps.merge_state {
+                MergeState::Clean | MergeState::Unstable => None,
+                MergeState::Dirty => Some("conflits"),
+                MergeState::Behind => Some("branche en retard"),
+                MergeState::Blocked => Some("bloquée par GitHub (review ou check requis)"),
+                MergeState::Draft => Some("brouillon"),
+                MergeState::Unknown => Some("mergeabilité en cours de calcul"),
+            }
+        };
+        if let Some(why) = why {
+            return Err(format!("{} : {why}", p.short_ref()));
+        }
+    }
+
+    // Tri topologique (Kahn) ; à égalité, la plus ancienne d'abord.
+    let index: HashMap<PrRef, usize> = members.iter().enumerate().map(|(i, p)| (p.reference(), i)).collect();
+    let n = members.len();
+    let mut deps: Vec<Vec<usize>> = vec![Vec::new(); n]; // deps[i] = PR à merger avant i
+    for (i, p) in members.iter().enumerate() {
+        for r in &p.refs {
+            if let Some(&j) = index.get(r)
+                && j != i && !deps[i].contains(&j) {
+                    deps[i].push(j);
+                }
+        }
+    }
+    let mut done = vec![false; n];
+    let mut order = Vec::with_capacity(n);
+    while order.len() < n {
+        let next = (0..n)
+            .filter(|&i| !done[i] && deps[i].iter().all(|&d| done[d]))
+            .min_by_key(|&i| members[i].created_at)
+            // Cycle de liens : on le casse par ancienneté.
+            .or_else(|| (0..n).filter(|&i| !done[i]).min_by_key(|&i| members[i].created_at))
+            .unwrap();
+        done[next] = true;
+        order.push(members[next].clone());
+    }
+    Ok(order)
 }
 
 /// « à l'instant », « 12 min », « 3 h », « 2 j ».
@@ -723,6 +797,25 @@ mod tests {
         assert!(MergeState::Dirty.warning().is_some());
         assert!(Action::Close.removes_pr());
         assert!(!Action::ReadyForReview.removes_pr());
+    }
+
+    #[test]
+    fn feature_plan_orders_by_links() {
+        let mut front = pr(10, "front", "LW-1 front", "a", true, Review::Approved(1), Ci::Ok);
+        front.refs = vec![PrRef::new("acme", "api", 20)];
+        let back = pr(20, "api", "LW-1 back", "b", true, Review::Approved(1), Ci::Ok);
+        let mut bo = pr(30, "bo", "LW-1 bo", "c", false, Review::Approved(1), Ci::Ok);
+        bo.refs = vec![PrRef::new("acme", "front", 10)];
+        bo.created_at = back.created_at - chrono::Duration::days(1); // la plus ancienne, mais dépend de front
+
+        let plan = feature_merge_plan(&[bo.clone(), front.clone(), back.clone()]).unwrap();
+        let order: Vec<u64> = plan.iter().map(|p| p.number).collect();
+        assert_eq!(order, vec![20, 10, 30]);
+
+        let mut blocked = back.clone();
+        blocked.caps.merge_state = MergeState::Dirty;
+        assert_eq!(feature_merge_plan(&[front, blocked]).unwrap_err(), "api#20 : conflits");
+        assert!(feature_merge_plan(&[bo]).is_err());
     }
 
     #[test]

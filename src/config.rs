@@ -1,8 +1,8 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 /// Configuration lue dans `~/.config/pr-viewer/config.toml` (tout est optionnel).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
     /// Jeton GitHub. Sinon : $GITHUB_TOKEN, $GH_TOKEN, puis `gh auth token`.
@@ -17,6 +17,8 @@ pub struct Config {
     pub full_refresh_secs: u64,
     /// Repos masqués par défaut (nom court, ex. "libs-design-system").
     pub hidden_repos: Vec<String>,
+    /// Notifications macOS (review demandée, CI en échec, PR approuvée…).
+    pub notifications: bool,
 }
 
 impl Default for Config {
@@ -28,6 +30,7 @@ impl Default for Config {
             ticket_url: None,
             full_refresh_secs: 30,
             hidden_repos: Vec::new(),
+            notifications: true,
         }
     }
 }
@@ -48,5 +51,39 @@ impl Config {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
             Err(e) => Err(format!("Lecture de {} impossible : {e}", path.display())),
         }
+    }
+
+    /// Écrit la config (fichier temporaire puis renommage, pour ne jamais laisser un fichier à moitié écrit).
+    pub fn save(&self) -> Result<(), String> {
+        let path = Self::path().ok_or("Dossier personnel introuvable")?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("Création de {} impossible : {e}", dir.display()))?;
+        }
+        let body = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let text = format!("# Réglages de PR viewer — modifiables depuis l’app (bouton Réglages).\n\n{body}");
+        let tmp = path.with_extension("toml.tmp");
+        std::fs::write(&tmp, text).map_err(|e| format!("Écriture de {} impossible : {e}", tmp.display()))?;
+        std::fs::rename(&tmp, &path).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip_toml() {
+        let cfg = Config {
+            orgs: vec!["acme".into()],
+            ticket_prefixes: vec!["LABS".into()],
+            ticket_url: Some("https://acme.atlassian.net/browse/".into()),
+            full_refresh_secs: 45,
+            hidden_repos: vec!["docs".into()],
+            notifications: false,
+            token: None,
+        };
+        let text = toml::to_string_pretty(&cfg).unwrap();
+        assert!(!text.contains("token"));
+        assert_eq!(toml::from_str::<Config>(&text).unwrap(), cfg);
     }
 }

@@ -1,55 +1,125 @@
+<div align="center">
+
+<img src="assets/icon.png" alt="PR viewer" width="96" height="96" />
+
 # PR viewer
 
-Barre de menus + dashboard macOS pour suivre ses pull requests GitHub, regroupées par feature
-(clé de ticket dans le titre ou la branche, ex. `LW-1482`), en Rust avec [Dioxus](https://dioxuslabs.com) 0.7.
+**Toutes tes pull requests, rangées par ticket, dans ta barre de menus.**
 
-- **Vues** : À traiter (reviews demandées, mes PR bloquées ou prêtes à merger), À reviewer, Mes PR, Toutes.
-- **Regroupement** : par feature, par repo ou en liste ; filtre texte et filtre par repo.
-- **Synchro** : rechargement complet toutes les 30 s (réglable via `full_refresh_secs`), plus un suivi de
-  `/notifications` en requêtes conditionnelles (un 304 ne consomme pas de quota) qui peut l'anticiper.
-- **Actions** (menu ⋯ sur chaque PR) : merger (méthode autorisée par le repo, suppression de branche),
-  auto-merge quand c'est prêt, approuver avec commentaire, prête pour review / repasser en brouillon,
-  mettre à jour la branche, fermer ; copier la branche ou `gh pr checkout`. Le bouton « Merger » apparaît
-  directement sur tes PR approuvées et vertes. Les actions irréversibles demandent confirmation.
-- **Barre de menus** : le nombre de PR à traiter s'affiche à côté de l'icône ; fermer la fenêtre la masque.
+Arrête de jongler entre vingt onglets GitHub : vois d'un coup d'œil ce qui t'attend, ce qui bloque et ce qui est prêt à merger.
 
-## Prérequis
+![macOS](https://img.shields.io/badge/macOS-11%2B-000000?logo=apple&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-2024-dea584?logo=rust&logoColor=white)
+![Dioxus](https://img.shields.io/badge/Dioxus-0.7-6b5bff)
+![Données démo](https://img.shields.io/badge/mode%20d%C3%A9mo-sans%20GitHub-2ea043)
+
+<img src="docs/screenshots/dashboard.png" alt="Dashboard PR viewer" width="860" />
+
+</div>
+
+---
+
+## Pourquoi PR viewer ?
+
+Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en vrac ; **PR viewer les regroupe par ticket** (`LW-1482`, lu dans le titre ou le nom de branche) et te dit quoi faire ensuite.
+
+- 🎯 **« À traiter » d'abord** : reviews qu'on te demande, tes PR bloquées, tes PR prêtes à merger.
+- 🧩 **Regroupement par feature**, par repo, ou en liste simple, avec filtre texte et filtre par repo.
+- ⚡ **Toujours à jour** : rechargement complet toutes les 30 s, anticipé par le suivi des notifications GitHub. Les requêtes conditionnelles (`304`) ne consomment pas ton quota.
+- 🔗 **PR liées par leur description** : une PR front qui cite sa PR back (`org/api#2318` ou l'URL) rejoint la même feature, même sans clé de ticket.
+- 🖱️ **Agis sans quitter l'app** : merger, approuver, auto-merge, repasser en brouillon, mettre à jour la branche, fermer.
+- 🚀 **Merge d'une feature d'un coup** : toutes ses PR, une par une, dans l'ordre des dépendances (la back avant la front qui la cite).
+- 🚦 **Badges** « Conflits », « En retard » et « Auto-merge » sur chaque PR : ce qui bloque saute aux yeux.
+- 📣 **Notifications macOS** : review demandée, CI en échec, PR approuvée ou prête à merger, changements demandés, conflits. Un clic ouvre la PR.
+- ⚙️ **Réglages dans l'app** : organisations, préfixes de tickets, intervalle de synchro, notifications… appliqués à chaud.
+- 🔔 **Barre de menus** : le nombre de PR à traiter s'affiche à côté de l'icône. Fermer la fenêtre la masque, l'app reste là.
+- 🌙 **Thème sombre** soigné, natif, léger (Rust, pas d'Electron).
+
+## En images
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/a-traiter.png" alt="Vue À traiter" /><br /><sub><b>À traiter</b> — ce qui demande vraiment ton attention</sub></td>
+    <td width="50%"><img src="docs/screenshots/par-feature.png" alt="Regroupement par feature" /><br /><sub><b>Par feature</b> — toutes les PR d’un ticket réunies, badges compris</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/actions.png" alt="Menu d'actions" /><br /><sub><b>Actions</b> — merger, approuver, auto-merge… en un clic</sub></td>
+    <td width="50%"><img src="docs/screenshots/merge-feature.png" alt="Merger une feature" /><br /><sub><b>Merger la feature</b> — toutes ses PR, dans l’ordre des dépendances</sub></td>
+  </tr>
+  <tr>
+    <td colspan="2" align="center"><img src="docs/screenshots/reglages.png" alt="Réglages" width="50%" /><br /><sub><b>Réglages</b> — tout se règle dans l’app, appliqué à chaud</sub></td>
+  </tr>
+</table>
+
+## Installation en 3 commandes
 
 ```sh
-xcode-select --install                     # outils de compilation Apple (si pas déjà là)
+gh auth login                                              # le jeton est repris de `gh auth token`
+git clone https://github.com/AGAGNEPAIN/pr-viewer.git && cd pr-viewer
+./scripts/bundle-macos.sh                                  # compile, installe « PR viewer.app » et la lance
+```
+
+Et c'est tout : l'icône apparaît dans la barre de menus. Pour la lancer au démarrage : *Réglages Système › Général › Ouverture › ajouter « PR viewer »*.
+
+<details>
+<summary><b>Pas encore de Rust ?</b></summary>
+
+```sh
+xcode-select --install                                     # outils de compilation Apple
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # ou : brew install rustup && rustup-init
-gh auth login                              # le jeton est repris de `gh auth token`
 ```
 
-## Lancer en dev
+</details>
+
+## Essayer sans compte GitHub
 
 ```sh
-cargo run                       # données réelles
-PR_VIEWER_DEMO=1 cargo run      # données fictives, sans GitHub
-cargo test                      # tests du regroupement / extraction de ticket
+PR_VIEWER_DEMO=1 cargo run      # données fictives, aucune requête GitHub
 ```
-
-## Installer l'app
-
-```sh
-./scripts/bundle-macos.sh       # compile, crée « PR viewer.app », l'installe dans /Applications et la lance
-```
-
-Pour la lancer au démarrage : Réglages Système › Général › Ouverture › ajouter « PR viewer ».
 
 ## Configuration
 
-Facultative : `~/.config/pr-viewer/config.toml` (voir `config.example.toml`). Les plus utiles :
-`orgs` pour limiter la recherche, `ticket_prefixes = ["LW"]` pour une détection fiable des tickets,
-`ticket_url` pour le lien vers le ticket.
+Tout se règle dans l'app : bouton **⚙ Réglages** en haut à droite. Les changements s'appliquent tout de suite et sont enregistrés dans `~/.config/pr-viewer/config.toml`, qu'on peut aussi éditer à la main (modèle : [`config.example.toml`](config.example.toml)). Les repos décochés dans la barre latérale y sont mémorisés.
 
-## Structure
+| Option | Effet |
+|---|---|
+| `orgs = ["mon-org"]` | limite la recherche à ces organisations |
+| `ticket_prefixes = ["LW"]` | détection fiable des tickets, insensible à la casse (`feat/lw-1482-paiement` → `LW-1482`) |
+| `ticket_url = "https://…/browse/"` | ajoute un lien « Ticket ↗ » sur chaque feature |
+| `full_refresh_secs = 30` | intervalle de synchro (minimum 10) |
+| `hidden_repos = ["…"]` | repos décochés au démarrage |
+| `notifications = true` | notifications macOS |
+| `token = "ghp_…"` | jeton GitHub (par défaut `$GITHUB_TOKEN`, `$GH_TOKEN`, puis `gh auth token`) |
+
+## Les actions, en détail
+
+Menu **⋯** sur chaque PR : merger (méthode autorisée par le repo, suppression de branche), auto-merge quand c'est prêt, approuver avec commentaire, prête pour review / repasser en brouillon, mettre à jour la branche, fermer, copier la branche ou `gh pr checkout`. Le bouton **Merger** apparaît directement sur tes PR approuvées et vertes. Les actions irréversibles demandent confirmation.
+
+**Merger la feature** (en-tête du groupe) : proposé quand toutes les PR de la feature sont prêtes — ni brouillon, ni conflit, CI verte, aucune review attendue de ta part. Sinon le bouton est grisé et son info-bulle dit pourquoi. Le merge s'arrête à la première erreur.
+
+**Notifications** : au premier envoi, macOS peut demander l'autorisation ; sinon, active PR viewer dans *Réglages Système › Notifications*. Au-delà de 4 changements d'un coup (au réveil du Mac par exemple), un seul résumé.
+
+## Développement
+
+```sh
+cargo run          # données réelles
+cargo test         # tests du regroupement et de l'extraction de ticket
+```
 
 | Fichier | Rôle |
 |---|---|
 | `src/main.rs` | fenêtre, icône de barre de menus, boucle de synchro |
 | `src/github.rs` | jeton, requête GraphQL (3 recherches en un appel), poll des notifications, données de démo |
 | `src/actions.rs` | mutations GitHub (merge, close, approve, auto-merge…) |
-| `src/model.rs` | modèle de PR, statuts, extraction de ticket, vues, regroupement (+ tests) |
-| `src/ui.rs` | composants Dioxus (dashboard, groupe, ligne de PR) |
-| `assets/style.css` | thème sombre (tokens Hestia) |
+| `src/notify.rs` | détection des changements entre synchros, notifications macOS |
+| `src/model.rs` | modèle de PR, statuts, extraction de ticket et des liens, vues, regroupement, plan de merge (+ tests) |
+| `src/ui.rs` | composants Dioxus (dashboard, groupe, ligne de PR, menus, dialogues, réglages) |
+| `assets/style.css` | thème sombre |
+
+### Régénérer les captures
+
+```sh
+./scripts/screenshots.sh        # lance l'app en mode démo et te guide, capture par capture
+```
+
+Les images sont écrites dans `docs/screenshots/`.

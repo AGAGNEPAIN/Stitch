@@ -15,9 +15,11 @@ pub fn Dashboard(
     login: Signal<String>,
     api: Signal<Option<Api>>,
     sync: Signal<SyncState>,
-    cfg: Config,
+    config: Signal<Config>,
+    config_error: Signal<Option<String>>,
     on_refresh: EventHandler<()>,
 ) -> Element {
+    let mut settings_open = use_signal(|| false);
     // Actions : menu ⋯ ouvert, dialogue de confirmation, PR en cours de traitement, toasts.
     let mut menu = use_signal(|| None::<MenuAt>);
     let mut dialog = use_signal(|| None::<Dialog>);
@@ -52,6 +54,46 @@ pub fn Dashboard(
             busy.set(None);
         });
     });
+    // Merge d'une feature : une PR après l'autre, arrêt à la première erreur.
+    let run_feature = use_callback(move |(label, plan, delete): (String, Vec<Pr>, bool)| {
+        let Some(client) = api.read().clone() else {
+            push_toast(toasts, ToastKind::Error, "Pas encore connecté à GitHub.".into());
+            return;
+        };
+        dialog.set(None);
+        spawn(async move {
+            let total = plan.len();
+            let mut merged = 0;
+            for pr in plan {
+                busy.set(Some(pr.id.clone()));
+                let action = Action::Merge { method: pr.caps.default_method, delete_branch: delete && can_delete_branch(&pr) };
+                match client.run(&pr, &action).await {
+                    Ok(warning) => {
+                        merged += 1;
+                        prs.write().retain(|p| p.id != pr.id);
+                        if let Some(w) = warning {
+                            push_toast(toasts, ToastKind::Error, w);
+                        }
+                    }
+                    Err(e) => {
+                        push_toast(
+                            toasts,
+                            ToastKind::Error,
+                            format!("{label} : arrêt sur {} ({merged}/{total} mergées) — {e:#}", pr.short_ref()),
+                        );
+                        break;
+                    }
+                }
+            }
+            busy.set(None);
+            if merged == total {
+                push_toast(toasts, ToastKind::Ok, format!("{label} : {total} PR mergées"));
+            }
+            if !client.is_demo() {
+                on_refresh.call(());
+            }
+        });
+    });
     let open_menu = use_callback(move |(pr, x, y): (Pr, f64, f64)| {
         // Ouvre vers le haut si le clic est trop bas dans la fenêtre.
         let size = window.inner_size();
@@ -62,7 +104,7 @@ pub fn Dashboard(
     let mut view = use_signal(|| View::Todo);
     let mut group_by = use_signal(|| GroupBy::Feature);
     let mut query = use_signal(String::new);
-    let mut hidden = use_signal(|| cfg.hidden_repos.iter().cloned().collect::<HashSet<String>>());
+    let mut hidden = use_signal(|| config.peek().hidden_repos.iter().cloned().collect::<HashSet<String>>());
     let mut toggled = use_signal(HashSet::<String>::new);
     let mut now = use_signal(Utc::now);
 
@@ -137,7 +179,7 @@ pub fn Dashboard(
         a => format!("Synchro il y a {a}"),
     });
     let loading = s.last_ok.is_none() && s.error.is_none();
-    let ticket_url = cfg.ticket_url.clone();
+    let ticket_url = config.read().ticket_url.clone();
 
     rsx! {
         div { class: "app",
@@ -167,6 +209,9 @@ pub fn Dashboard(
                 div { class: "sync",
                     span { class: "{live_class}", span { class: "dot" } "{live_label}" }
                     if let Some(t) = last_sync { span { "{t}" } }
+                    button { class: "icon-btn", title: "Réglages", "aria-label": "Réglages", onclick: move |_| settings_open.set(true),
+                        {gear_icon()}
+                    }
                     button { class: "icon-btn", title: "Rafraîchir", "aria-label": "Rafraîchir", onclick: move |_| on_refresh.call(()),
                         svg { width: "16", height: "16", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", "aria-hidden": "true",
                             path { d: "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" }
@@ -208,10 +253,20 @@ pub fn Dashboard(
                                                 r#type: "checkbox",
                                                 checked,
                                                 onchange: move |_| {
-                                                    let mut h = hidden.write();
-                                                    if !h.remove(&toggle_name) {
-                                                        h.insert(toggle_name.clone());
+                                                    {
+                                                        let mut h = hidden.write();
+                                                        if !h.remove(&toggle_name) {
+                                                            h.insert(toggle_name.clone());
+                                                        }
                                                     }
+                                                    // Mémorisé dans les réglages pour le prochain lancement.
+                                                    let mut next = config.peek().clone();
+                                                    next.hidden_repos = hidden.peek().iter().cloned().collect();
+                                                    next.hidden_repos.sort();
+                                                    if let Err(e) = next.save() {
+                                                        push_toast(toasts, ToastKind::Error, e);
+                                                    }
+                                                    config.set(next);
                                                 },
                                             }
                                             span { class: "name mono", "{name}" }
@@ -224,7 +279,10 @@ pub fn Dashboard(
                     }
                     div { class: "hint",
                         if !login.read().is_empty() { div { "Connecté : @{login}" } }
-                        div { "Config : ~/.config/pr-viewer/config.toml" }
+                        button { class: "link-btn", onclick: move |_| settings_open.set(true),
+                            {gear_icon()}
+                            "Réglages"
+                        }
                     }
                 }
 
@@ -239,6 +297,13 @@ pub fn Dashboard(
                         }
                     }
 
+                    if let Some(err) = config_error() {
+                        div { class: "banner",
+                            "Fichier de réglages illisible, valeurs par défaut utilisées. Ouvre les "
+                            button { class: "link-btn inline", onclick: move |_| settings_open.set(true), "Réglages" }
+                            " et enregistre pour le corriger. ({err})"
+                        }
+                    }
                     if let Some(err) = s.error.clone() {
                         if prs.read().is_empty() {
                             div { class: "empty",
@@ -277,6 +342,7 @@ pub fn Dashboard(
                                         busy: busy(),
                                         on_menu: open_menu,
                                         on_merge: move |pr: Pr| dialog.set(Some(Dialog::Merge(pr))),
+                                        on_merge_feature: move |(label, plan): (String, Vec<Pr>)| dialog.set(Some(Dialog::Feature(label, plan))),
                                         on_toggle: move |_| {
                                             let mut t = toggled.write();
                                             if !t.remove(&id2) {
@@ -308,12 +374,36 @@ pub fn Dashboard(
                     },
                 }
             }
-            if let Some(d) = dialog() {
+            if let Some(Dialog::Feature(label, plan)) = dialog() {
+                FeatureDialog {
+                    label,
+                    plan,
+                    busy: busy().is_some(),
+                    on_cancel: move |_| dialog.set(None),
+                    on_confirm: move |args: (String, Vec<Pr>, bool)| run_feature(args),
+                }
+            } else if let Some(d) = dialog() {
                 ActionDialog {
                     dialog: d,
                     busy: busy().is_some(),
                     on_cancel: move |_| dialog.set(None),
                     on_confirm: move |(pr, action): (Pr, Action)| run((pr, action)),
+                }
+            }
+            if settings_open() {
+                SettingsDialog {
+                    config: config.peek().clone(),
+                    on_cancel: move |_| settings_open.set(false),
+                    on_save: move |next: Config| match next.save() {
+                        Ok(()) => {
+                            config.set(next);
+                            config_error.set(None);
+                            settings_open.set(false);
+                            push_toast(toasts, ToastKind::Ok, "Réglages enregistrés".into());
+                            on_refresh.call(());
+                        }
+                        Err(e) => push_toast(toasts, ToastKind::Error, e),
+                    },
                 }
             }
             div { class: "toasts", role: "status",
@@ -335,6 +425,7 @@ fn GroupCard(
     busy: Option<String>,
     on_menu: EventHandler<(Pr, f64, f64)>,
     on_merge: EventHandler<Pr>,
+    on_merge_feature: EventHandler<(String, Vec<Pr>)>,
     on_toggle: EventHandler<MouseEvent>,
 ) -> Element {
     let is_feature = by == GroupBy::Feature;
@@ -356,6 +447,14 @@ fn GroupCard(
         _ => None,
     };
     let show_head = by != GroupBy::List;
+    let title = group.title.clone();
+    // Merge de la feature : proposé si toutes ses PR sont hors brouillon et que j'ai le droit de les merger.
+    let feature_label = group.key.clone().unwrap_or_else(|| group.title.clone());
+    let offer_feature_merge = is_feature
+        && !no_ticket
+        && group.members.len() >= 2
+        && group.members.iter().all(|p| p.caps.can_merge && !p.draft);
+    let feature_plan = if offer_feature_merge { Some(model::feature_merge_plan(&group.members)) } else { None };
 
     rsx! {
         section { class: if no_ticket { "group noticket" } else { "group" },
@@ -374,7 +473,7 @@ fn GroupCard(
                                 "PR liées"
                             }
                         }
-                        span { class: "group-title", if no_ticket { "{NO_TICKET}" } else { "{group.title}" } }
+                        span { class: "group-title", if no_ticket { "{NO_TICKET}" } else { "{title}" } }
                     } else {
                         span { class: "group-title mono", "{group.title}" }
                     }
@@ -391,6 +490,33 @@ fn GroupCard(
                         if let Some(href) = link {
                             a { href: "{href}", onclick: move |e: MouseEvent| e.stop_propagation(), "Ticket ↗" }
                         }
+                        match feature_plan {
+                            Some(Ok(plan)) => {
+                                let label = feature_label.clone();
+                                let count = plan.len();
+                                rsx! {
+                                    button {
+                                        class: "btn-merge",
+                                        title: "Merger les {count} PR de la feature, dans l’ordre des dépendances",
+                                        onclick: move |e: MouseEvent| {
+                                            e.stop_propagation();
+                                            on_merge_feature.call((label.clone(), plan.clone()));
+                                        },
+                                        "Merger la feature"
+                                    }
+                                }
+                            }
+                            Some(Err(why)) => rsx! {
+                                button {
+                                    class: "btn-merge",
+                                    disabled: true,
+                                    title: "Pas encore mergeable — {why}",
+                                    onclick: move |e: MouseEvent| e.stop_propagation(),
+                                    "Merger la feature"
+                                }
+                            },
+                            None => rsx! {},
+                        }
                     }
                 }
             }
@@ -401,6 +527,15 @@ fn GroupCard(
                     }
                 }
             }
+        }
+    }
+}
+
+fn gear_icon() -> Element {
+    rsx! {
+        svg { width: "16", height: "16", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", stroke_linejoin: "round", "aria-hidden": "true",
+            circle { cx: "12", cy: "12", r: "3" }
+            path { d: "M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" }
         }
     }
 }
@@ -449,6 +584,9 @@ fn PrRow(pr: Pr, now: DateTime<Utc>, busy: bool, on_menu: EventHandler<(Pr, f64,
                 span { class: "cell-title",
                     a { href: "{pr.url}", title: "{pr.title}", "{pr.title}" }
                     span { class: "num", "#{pr.number}" }
+                    for (cls, label, tip) in badges(&pr) {
+                        span { key: "{label}", class: "badge {cls}", title: "{tip}", "{label}" }
+                    }
                 }
                 span { class: "cell-repo", title: "{pr.branch}",
                     "{pr.repo}"
@@ -488,6 +626,23 @@ fn PrRow(pr: Pr, now: DateTime<Utc>, busy: bool, on_menu: EventHandler<(Pr, f64,
             }
         }
     }
+}
+
+/// Pastilles d'état de merge : (classe, libellé, info-bulle).
+fn badges(pr: &Pr) -> Vec<(&'static str, &'static str, &'static str)> {
+    let mut out = Vec::new();
+    if pr.draft {
+        return out;
+    }
+    match pr.caps.merge_state {
+        MergeState::Dirty => out.push(("fail", "Conflits", "Conflits avec la branche de base à résoudre")),
+        MergeState::Behind => out.push(("warn", "En retard", "Branche en retard sur la base : à mettre à jour avant le merge")),
+        _ => {}
+    }
+    if pr.caps.auto_merge {
+        out.push(("info", "Auto-merge", "GitHub mergera la PR dès que les conditions seront remplies"));
+    }
+    out
 }
 
 fn ci_cell(ci: Ci) -> Element {
@@ -542,14 +697,22 @@ pub enum Dialog {
     Merge(Pr),
     Approve(Pr),
     Close(Pr),
+    /// Merge d'une feature : libellé (clé de ticket ou titre) et PR dans l'ordre de merge.
+    Feature(String, Vec<Pr>),
 }
 
 impl Dialog {
     fn pr(&self) -> &Pr {
         match self {
             Dialog::Merge(p) | Dialog::Approve(p) | Dialog::Close(p) => p,
+            Dialog::Feature(_, prs) => &prs[0],
         }
     }
+}
+
+/// La branche peut être supprimée par l'app (le repo ne le fait pas déjà, et elle n'est pas sur un fork).
+fn can_delete_branch(pr: &Pr) -> bool {
+    !pr.caps.delete_branch_on_merge && pr.caps.head_ref_id.is_some()
 }
 
 #[derive(Clone)]
@@ -694,7 +857,7 @@ fn ActionDialog(dialog: Dialog, busy: bool, on_cancel: EventHandler<()>, on_conf
     let mut method = use_signal(|| caps.default_method);
     let mut delete_branch = use_signal(|| true);
     let mut comment = use_signal(String::new);
-    let can_delete = !caps.delete_branch_on_merge && caps.head_ref_id.is_some();
+    let can_delete = can_delete_branch(&pr);
     let warning = caps.merge_state.warning();
     let offer_auto = caps.can_enable_auto_merge
         && !caps.auto_merge
@@ -704,12 +867,12 @@ fn ActionDialog(dialog: Dialog, busy: bool, on_cancel: EventHandler<()>, on_conf
     let (title, confirm_label, confirm_class) = match &dialog {
         Dialog::Merge(_) => ("Merger", "Merger", "btn primary"),
         Dialog::Approve(_) => ("Approuver", "Approuver", "btn primary"),
-        Dialog::Close(_) => ("Fermer", "Fermer la PR", "btn danger"),
+        Dialog::Close(_) | Dialog::Feature(..) => ("Fermer", "Fermer la PR", "btn danger"),
     };
     let kind = match &dialog {
         Dialog::Merge(_) => 0,
         Dialog::Approve(_) => 1,
-        Dialog::Close(_) => 2,
+        Dialog::Close(_) | Dialog::Feature(..) => 2,
     };
     let (pr_confirm, pr_auto) = (pr.clone(), pr.clone());
 
@@ -786,6 +949,61 @@ fn ActionDialog(dialog: Dialog, busy: bool, on_cancel: EventHandler<()>, on_conf
     }
 }
 
+#[component]
+fn FeatureDialog(
+    label: String,
+    plan: Vec<Pr>,
+    busy: bool,
+    on_cancel: EventHandler<()>,
+    on_confirm: EventHandler<(String, Vec<Pr>, bool)>,
+) -> Element {
+    let mut delete = use_signal(|| true);
+    let deletable = plan.iter().filter(|p| can_delete_branch(p)).count();
+    let unstable = plan.iter().any(|p| p.caps.merge_state == MergeState::Unstable);
+    let n = plan.len();
+    let (label2, plan2) = (label.clone(), plan.clone());
+
+    rsx! {
+        div { class: "backdrop", onclick: move |_| if !busy { on_cancel.call(()) } }
+        div {
+            class: "dialog",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": "dialog-title",
+            tabindex: "-1",
+            onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+            onkeydown: move |e: KeyboardEvent| if e.key() == Key::Escape && !busy { on_cancel.call(()) },
+            h2 { id: "dialog-title", "Merger la feature " span { class: if label.contains(' ') { "sub" } else { "mono" }, "{label}" } }
+            p { class: "note", "Les {n} PR sont mergées une par une, dans cet ordre. L’opération s’arrête à la première erreur." }
+            ol { class: "plan",
+                for p in plan.iter() {
+                    li { key: "{p.id}",
+                        span { class: "mono", "{p.repo}#{p.number}" }
+                        span { class: "plan-title", "{p.title}" }
+                        span { class: "plan-method", "{p.caps.default_method.label()}" }
+                    }
+                }
+            }
+            if unstable { div { class: "banner", "Des checks non obligatoires échouent sur au moins une PR." } }
+            if deletable > 0 {
+                label { class: "radio",
+                    input { r#type: "checkbox", checked: delete(), onchange: move |e| delete.set(e.checked()) }
+                    "Supprimer les branches après merge"
+                }
+            }
+            div { class: "dialog-actions",
+                button { class: "btn", disabled: busy, onclick: move |_| on_cancel.call(()), "Annuler" }
+                button {
+                    class: "btn primary",
+                    disabled: busy,
+                    onclick: move |_| on_confirm.call((label2.clone(), plan2.clone(), delete())),
+                    if busy { "En cours…" } else { "Merger les {n} PR" }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum ToastKind {
     Ok,
@@ -813,4 +1031,115 @@ fn push_toast(mut toasts: Signal<Vec<Toast>>, kind: ToastKind, text: String) {
 
 fn copy(text: &str) -> Result<(), String> {
     arboard::Clipboard::new().and_then(|mut c| c.set_text(text.to_string())).map_err(|e| e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// Réglages
+// ---------------------------------------------------------------------------
+
+/// « a, b ,c » → ["a", "b", "c"]
+fn split_list(s: &str) -> Vec<String> {
+    s.split([',', ' ', '\n']).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
+}
+
+#[component]
+fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_save: EventHandler<Config>) -> Element {
+    let mut orgs = use_signal(|| config.orgs.join(", "));
+    let mut prefixes = use_signal(|| config.ticket_prefixes.join(", "));
+    let mut ticket_url = use_signal(|| config.ticket_url.clone().unwrap_or_default());
+    let mut interval = use_signal(|| config.full_refresh_secs.to_string());
+    let mut notifications = use_signal(|| config.notifications);
+    let mut token = use_signal(|| config.token.clone().unwrap_or_default());
+    let mut error = use_signal(|| None::<String>);
+
+    let save = move |_| {
+        let secs = match interval().trim().parse::<u64>() {
+            Ok(n) if n >= 10 => n,
+            _ => return error.set(Some("L’intervalle de synchro doit être un nombre de secondes, 10 au minimum.".into())),
+        };
+        let url = ticket_url().trim().to_string();
+        if !url.is_empty() && !url.starts_with("https://") && !url.starts_with("http://") {
+            return error.set(Some("Le lien vers les tickets doit commencer par https://".into()));
+        }
+        let prefixes: Vec<String> = split_list(&prefixes()).into_iter().map(|p| p.to_uppercase()).collect();
+        if let Some(bad) = prefixes.iter().find(|p| !p.chars().all(|c| c.is_ascii_alphanumeric())) {
+            return error.set(Some(format!("Préfixe de ticket invalide : « {bad} » (lettres et chiffres seulement)")));
+        }
+        let token = token().trim().to_string();
+        on_save.call(Config {
+            orgs: split_list(&orgs()),
+            ticket_prefixes: prefixes,
+            ticket_url: (!url.is_empty()).then_some(url),
+            full_refresh_secs: secs,
+            notifications: notifications(),
+            token: (!token.is_empty()).then_some(token),
+            ..config.clone()
+        });
+    };
+
+    rsx! {
+        div { class: "backdrop", onclick: move |_| on_cancel.call(()) }
+        div {
+            class: "dialog settings",
+            role: "dialog",
+            "aria-modal": "true",
+            "aria-labelledby": "settings-title",
+            tabindex: "-1",
+            onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+            onkeydown: move |e: KeyboardEvent| if e.key() == Key::Escape { on_cancel.call(()) },
+            h2 { id: "settings-title", "Réglages" }
+
+            div { class: "settings-section", "GitHub" }
+            label { class: "field",
+                "Organisations"
+                input { r#type: "text", placeholder: "Toutes", value: "{orgs}", oninput: move |e| orgs.set(e.value()) }
+                span { class: "help", "Limite la recherche à ces organisations, séparées par des virgules." }
+            }
+            label { class: "field",
+                "Jeton GitHub"
+                input { r#type: "password", placeholder: "Celui de gh (gh auth token)", value: "{token}", oninput: move |e| token.set(e.value()), autocomplete: "off" }
+                span { class: "help", "À laisser vide si tu es connecté avec gh." }
+            }
+
+            div { class: "settings-section", "Tickets" }
+            label { class: "field",
+                "Préfixes de tickets"
+                input { r#type: "text", placeholder: "ex. LABS", value: "{prefixes}", oninput: move |e| prefixes.set(e.value()) }
+                span { class: "help", "Vide : toute clé du type ABC-123 en majuscules. Renseigné : reconnu aussi en minuscules dans les branches." }
+            }
+            label { class: "field",
+                "Lien vers les tickets"
+                input { r#type: "url", placeholder: "https://mon-org.atlassian.net/browse/", value: "{ticket_url}", oninput: move |e| ticket_url.set(e.value()) }
+                span { class: "help", "La clé du ticket est ajoutée à la fin." }
+            }
+
+            div { class: "settings-section", "Synchro et notifications" }
+            label { class: "field",
+                "Intervalle de synchro (secondes)"
+                input { r#type: "number", min: "10", step: "5", value: "{interval}", oninput: move |e| interval.set(e.value()) }
+            }
+            label { class: "radio",
+                input { r#type: "checkbox", checked: notifications(), onchange: move |e| notifications.set(e.checked()) }
+                "Notifications macOS (review demandée, CI en échec, PR approuvée…)"
+            }
+            p { class: "help", "Les repos masqués se règlent avec les cases de la barre latérale." }
+
+            if let Some(e) = error() { div { class: "banner", "{e}" } }
+            div { class: "dialog-actions",
+                button { class: "btn", onclick: move |_| on_cancel.call(()), "Annuler" }
+                button { class: "btn primary", onclick: save, "Enregistrer" }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_list;
+
+    #[test]
+    fn splits_lists() {
+        assert_eq!(split_list(" acme, foo  bar,,"), vec!["acme", "foo", "bar"]);
+        assert!(split_list("  ").is_empty());
+    }
 }

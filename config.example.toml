@@ -16,5 +16,8 @@
 # Repos décochés au démarrage.
 # hidden_repos = ["libs-design-system"]
 
+# Notifications macOS (review demandée, CI en échec, PR approuvée, conflits…).
+# notifications = true
+
 # Jeton GitHub. Par défaut : $GITHUB_TOKEN, $GH_TOKEN, puis `gh auth token`.
 # token = "ghp_…"
