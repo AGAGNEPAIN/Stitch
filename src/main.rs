@@ -1,7 +1,6 @@
 // Sur macOS/Windows en release : pas de console attachée.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod actions;
 mod config;
 mod github;
 mod model;

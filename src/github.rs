@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::model::{Caps, Ci, MergeMethod, MergeState, Pr, Review, TicketMatcher};
+use crate::model::{Caps, Check, CheckState, Ci, Details, MergeMethod, MergeState, Pr, Review, TicketMatcher};
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use reqwest::{StatusCode, header};
@@ -7,6 +7,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::process::Command;
+
+mod actions;
 
 const API: &str = "https://api.github.com";
 
@@ -76,6 +78,108 @@ impl Api {
             bail!("{}", msgs.join(" · "));
         }
         body.get("data").cloned().ok_or_else(|| anyhow!("Réponse GitHub sans données"))
+    }
+}
+
+/// Description et checks d'une PR, chargés à la demande (à l'ouverture du panneau de détails).
+const DETAILS_QUERY: &str = r#"
+query($id: ID!) {
+  node(id: $id) {
+    ... on PullRequest {
+      bodyHTML
+      commits(last: 1) {
+        nodes {
+          commit {
+            statusCheckRollup {
+              contexts(first: 100) {
+                totalCount
+                nodes {
+                  __typename
+                  ... on CheckRun {
+                    name status conclusion detailsUrl startedAt completedAt
+                    checkSuite { workflowRun { workflow { name } } }
+                  }
+                  ... on StatusContext { context state targetUrl }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}"#;
+
+impl Api {
+    /// Charge la description et les checks d'une PR.
+    pub async fn details(&self, pr: &Pr) -> Result<Details> {
+        if self.is_demo() {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            return Ok(demo_details(pr));
+        }
+        let data = self.graphql(DETAILS_QUERY, json!({ "id": pr.id })).await?;
+        let node = &data["node"];
+        if node.is_null() {
+            bail!("PR introuvable (supprimée ou inaccessible ?)");
+        }
+        Ok(parse_details(node))
+    }
+}
+
+fn parse_details(node: &Value) -> Details {
+    let contexts = &node["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"];
+    let mut checks: Vec<Check> = contexts["nodes"]
+        .as_array()
+        .map(|nodes| nodes.iter().filter_map(parse_check).collect())
+        .unwrap_or_default();
+    checks.sort_by(|a, b| a.state.cmp(&b.state).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    Details {
+        body_html: node["bodyHTML"].as_str().unwrap_or_default().to_string(),
+        total_checks: contexts["totalCount"].as_u64().map_or(checks.len(), |n| n as usize),
+        checks,
+    }
+}
+
+fn parse_check(v: &Value) -> Option<Check> {
+    match v["__typename"].as_str()? {
+        "CheckRun" => {
+            let state = match v["status"].as_str() {
+                Some("COMPLETED") => match v["conclusion"].as_str() {
+                    Some("SUCCESS") => CheckState::Success,
+                    Some("SKIPPED" | "NEUTRAL" | "STALE") => CheckState::Skipped,
+                    Some("CANCELLED") => CheckState::Cancelled,
+                    _ => CheckState::Failure,
+                },
+                // QUEUED, IN_PROGRESS, WAITING, PENDING, REQUESTED
+                _ => CheckState::Running,
+            };
+            let time = |key: &str| {
+                v[key].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc))
+            };
+            let duration_secs = match (time("startedAt"), time("completedAt")) {
+                (Some(start), Some(end)) => Some(end.signed_duration_since(start).num_seconds().max(0)),
+                _ => None,
+            };
+            Some(Check {
+                name: v["name"].as_str()?.to_string(),
+                group: v["checkSuite"]["workflowRun"]["workflow"]["name"].as_str().map(String::from),
+                state,
+                url: v["detailsUrl"].as_str().map(String::from),
+                duration_secs,
+            })
+        }
+        "StatusContext" => Some(Check {
+            name: v["context"].as_str()?.to_string(),
+            group: None,
+            state: match v["state"].as_str() {
+                Some("SUCCESS") => CheckState::Success,
+                Some("PENDING" | "EXPECTED") => CheckState::Running,
+                _ => CheckState::Failure,
+            },
+            url: v["targetUrl"].as_str().map(String::from),
+            duration_secs: None,
+        }),
+        _ => None,
     }
 }
 
@@ -363,6 +467,45 @@ fn to_pr(n: Node, me: &str, requested: bool, matcher: &TicketMatcher) -> Pr {
     }
 }
 
+/// Description et checks fictifs du mode démo ; les checks suivent l'état CI de la PR.
+fn demo_details(pr: &Pr) -> Details {
+    let check = |name: &str, group: &str, state: CheckState, secs: i64| Check {
+        name: name.into(),
+        group: Some(group.into()),
+        state,
+        url: Some(format!("{}/checks", pr.url)),
+        duration_secs: (state != CheckState::Running).then_some(secs),
+    };
+    let (lint, unit, e2e) = match pr.ci {
+        Ci::Ok => (CheckState::Success, CheckState::Success, CheckState::Success),
+        Ci::Fail => (CheckState::Success, CheckState::Failure, CheckState::Skipped),
+        Ci::Running => (CheckState::Success, CheckState::Running, CheckState::Running),
+        Ci::None => (CheckState::Skipped, CheckState::Skipped, CheckState::Skipped),
+    };
+    let mut checks = if pr.ci == Ci::None {
+        Vec::new()
+    } else {
+        vec![
+            check("lint", "CI", lint, 41),
+            check("tests unitaires", "CI", unit, 187),
+            check("e2e", "CI", e2e, 412),
+            check("build", "CI", CheckState::Success, 96),
+        ]
+    };
+    checks.sort_by(|a, b| a.state.cmp(&b.state).then_with(|| a.name.cmp(&b.name)));
+    Details {
+        body_html: format!(
+            "<h2>Contexte</h2><p>{}</p><h2>Changements</h2><ul><li>Nouvelle logique côté serveur</li><li>Tests ajoutés</li></ul>\
+             <p>Voir aussi <a href=\"{}\">la PR sur GitHub</a>.</p><ul class=\"contains-task-list\">\
+             <li class=\"task-list-item\"><input type=\"checkbox\" checked disabled> Tests</li>\
+             <li class=\"task-list-item\"><input type=\"checkbox\" disabled> Doc</li></ul>",
+            pr.title, pr.url
+        ),
+        total_checks: checks.len(),
+        checks,
+    }
+}
+
 /// Données fictives pour tester l'interface sans GitHub : `PR_VIEWER_DEMO=1 cargo run`.
 pub fn demo_snapshot() -> Snapshot {
     let now = Utc::now();
@@ -415,5 +558,47 @@ pub fn demo_snapshot() -> Snapshot {
             state(mk(2340, "api", "feat: LW-1530 disponibilités par créneau", "w", "antoine", Review::Pending(vec!["theo".into()]), Ci::Ok, 158, 22, 360), MergeState::Behind, true),
             mk(2342, "api", "chore(deps): bump axios", "dependabot/npm/axios", "dependabot", Review::Pending(vec![]), Ci::Ok, 3, 3, 600),
         ],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_checks_and_sorts_failures_first() {
+        let node = json!({
+            "bodyHTML": "<p>Hello</p>",
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": {
+                "totalCount": 4,
+                "nodes": [
+                    { "__typename": "CheckRun", "name": "build", "status": "COMPLETED", "conclusion": "SUCCESS",
+                      "detailsUrl": "https://x/1", "startedAt": "2026-01-01T10:00:00Z", "completedAt": "2026-01-01T10:01:30Z",
+                      "checkSuite": { "workflowRun": { "workflow": { "name": "CI" } } } },
+                    { "__typename": "CheckRun", "name": "test", "status": "COMPLETED", "conclusion": "FAILURE",
+                      "detailsUrl": null, "startedAt": null, "completedAt": null, "checkSuite": null },
+                    { "__typename": "CheckRun", "name": "e2e", "status": "IN_PROGRESS", "conclusion": null,
+                      "detailsUrl": null, "startedAt": null, "completedAt": null, "checkSuite": null },
+                    { "__typename": "StatusContext", "context": "ci/legacy", "state": "PENDING", "targetUrl": null },
+                    { "__typename": "Other" }
+                ]
+            } } } }] }
+        });
+        let d = parse_details(&node);
+        assert_eq!(d.body_html, "<p>Hello</p>");
+        assert_eq!(d.total_checks, 4);
+        let names: Vec<&str> = d.checks.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(names, vec!["test", "ci/legacy", "e2e", "build"]);
+        assert_eq!(d.checks[0].state, CheckState::Failure);
+        assert_eq!(d.checks[3].duration_secs, Some(90));
+        assert_eq!(d.checks[3].group.as_deref(), Some("CI"));
+        assert_eq!(d.count(CheckState::Running), 2);
+    }
+
+    #[test]
+    fn no_checks_is_fine() {
+        let d = parse_details(&json!({ "bodyHTML": "", "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] } }));
+        assert!(d.checks.is_empty());
+        assert_eq!(d.total_checks, 0);
     }
 }
