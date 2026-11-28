@@ -6,6 +6,7 @@ mod github;
 mod model;
 mod notify;
 mod ui;
+mod update;
 
 use config::Config;
 use dioxus::desktop::trayicon::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -63,6 +64,10 @@ fn App() -> Element {
     let api = use_signal(|| None::<Api>);
     let sync = use_signal(SyncState::default);
     let notify = use_hook(|| Arc::new(Notify::new()));
+    let update = use_signal(|| None::<update::Release>);
+
+    // Vérification des mises à jour : au lancement, puis au plus une fois par jour.
+    use_future(move || update_loop(config, update));
 
     // Boucle de synchro : poll des notifications + rechargement complet périodique.
     use_future({
@@ -111,7 +116,7 @@ fn App() -> Element {
 
     rsx! {
         style { {CSS} }
-        ui::Dashboard { prs, login, api, sync, config, config_error, on_refresh }
+        ui::Dashboard { prs, login, api, sync, config, config_error, update, on_refresh }
     }
 }
 
@@ -122,6 +127,33 @@ struct Shared {
     login: Signal<String>,
     api: Signal<Option<Api>>,
     sync: Signal<SyncState>,
+}
+
+async fn update_loop(config: Signal<Config>, mut update: Signal<Option<update::Release>>) {
+    // Le mode démo ne fait aucune requête réseau.
+    if std::env::var_os("PR_VIEWER_DEMO").is_some() {
+        return;
+    }
+    const EVERY: Duration = Duration::from_secs(24 * 3600);
+    let mut last_check: Option<Instant> = None;
+    loop {
+        if !config.peek().check_updates {
+            if update.peek().is_some() {
+                update.set(None);
+            }
+            // Réglage désactivé : la prochaine vérification aura lieu dès sa réactivation.
+            last_check = None;
+        } else if last_check.is_none_or(|t| t.elapsed() >= EVERY) {
+            // Un échec (hors ligne, quota…) n'est pas affiché : on réessaiera au prochain tour.
+            if let Ok(found) = update::check().await {
+                if *update.peek() != found {
+                    update.set(found);
+                }
+                last_check = Some(Instant::now());
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(600)).await;
+    }
 }
 
 async fn sync_loop(config: Signal<Config>, shared: Shared, notify: Arc<Notify>) {

@@ -5,7 +5,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 APP_NAME="PR viewer"
-BUNDLE_ID="fr.antoine.pr-viewer"
+BUNDLE_ID="io.github.agagnepain.pr-viewer" # identique à BUNDLE_ID dans src/notify.rs (vérifié par un test)
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 APP="target/release/${APP_NAME}.app"
 
