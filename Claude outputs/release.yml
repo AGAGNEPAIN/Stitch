@@ -1,0 +1,46 @@
+name: Release
+
+# Publie un .dmg sur la page Releases à chaque tag de version (ex. : git tag v0.2.0 && git push origin v0.2.0).
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    # macos-14 : runner Apple Silicon (arm64).
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier que le tag correspond à la version de Cargo.toml
+        run: |
+          version="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Le tag ${GITHUB_REF_NAME} ne correspond pas à la version ${version} de Cargo.toml"
+            exit 1
+          fi
+
+      - name: Installer Rust
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Construire l'app et le .dmg
+        run: |
+          bash scripts/bundle-macos.sh --no-install
+          bash scripts/make-dmg.sh
+
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          flags=(--title "PR viewer ${GITHUB_REF_NAME}" --generate-notes)
+          # Un tag du type v0.2.0-beta.1 est publié comme préversion (ignorée par la vérification de mise à jour).
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "${GITHUB_REF_NAME}" target/release/PR-viewer-*.dmg "${flags[@]}"

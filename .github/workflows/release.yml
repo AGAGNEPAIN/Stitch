@@ -10,8 +10,8 @@ permissions:
 
 jobs:
   macos:
-    # macos-14 : runner Apple Silicon (arm64).
-    runs-on: macos-14
+    # macos-15 : runner Apple Silicon (arm64).
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
 
