@@ -394,6 +394,21 @@ pub fn Dashboard(
                 SettingsDialog {
                     config: config.peek().clone(),
                     on_cancel: move |_| settings_open.set(false),
+                    on_test: move |_| {
+                        spawn(async move {
+                            let result = tokio::task::spawn_blocking(crate::notify::send_test)
+                                .await
+                                .unwrap_or_else(|e| Err(e.to_string()));
+                            match result {
+                                Ok(()) => push_toast(
+                                    toasts,
+                                    ToastKind::Ok,
+                                    "Notification de test envoyée. Rien à l’écran ? Réglages Système › Notifications › PR viewer.".into(),
+                                ),
+                                Err(e) => push_toast(toasts, ToastKind::Error, format!("Notification impossible : {e}")),
+                            }
+                        });
+                    },
                     on_save: move |next: Config| match next.save() {
                         Ok(()) => {
                             config.set(next);
@@ -1043,7 +1058,7 @@ fn split_list(s: &str) -> Vec<String> {
 }
 
 #[component]
-fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_save: EventHandler<Config>) -> Element {
+fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_save: EventHandler<Config>, on_test: EventHandler<()>) -> Element {
     let mut orgs = use_signal(|| config.orgs.join(", "));
     let mut prefixes = use_signal(|| config.ticket_prefixes.join(", "));
     let mut ticket_url = use_signal(|| config.ticket_url.clone().unwrap_or_default());
@@ -1121,6 +1136,10 @@ fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_save: EventHan
             label { class: "radio",
                 input { r#type: "checkbox", checked: notifications(), onchange: move |e| notifications.set(e.checked()) }
                 "Notifications macOS (review demandée, CI en échec, PR approuvée…)"
+            }
+            div { class: "test-row",
+                button { class: "btn small", onclick: move |_| on_test.call(()), "Envoyer une notification de test" }
+                span { class: "help", "Fait aussi apparaître PR viewer dans Réglages Système › Notifications." }
             }
             p { class: "help", "Les repos masqués se règlent avec les cases de la barre latérale." }
 
