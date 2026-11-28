@@ -47,8 +47,7 @@ Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en 
     <td width="50%"><img src="docs/screenshots/merge-feature.png" alt="Merger une feature" /><br /><sub><b>Merger la feature</b> — toutes ses PR, dans l’ordre des dépendances</sub></td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/reglages.png" alt="Réglages" /><br /><sub><b>Réglages</b> — tout se règle dans l’app, appliqué à chaud</sub></td>
-    <td width="50%"><img src="docs/screenshots/barre-de-menus.png" alt="Barre de menus" /><br /><sub><b>Barre de menus</b> — le compteur toujours sous les yeux</sub></td>
+    <td colspan="2" align="center"><img src="docs/screenshots/reglages.png" alt="Réglages" width="50%" /><br /><sub><b>Réglages</b> — tout se règle dans l’app, appliqué à chaud</sub></td>
   </tr>
 </table>
 
