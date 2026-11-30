@@ -146,6 +146,7 @@ mod tests {
             repo: "api".into(),
             branch: "b".into(),
             author: if mine { "me".into() } else { "julie".into() },
+            avatar_url: String::new(),
             mine,
             review,
             ci,

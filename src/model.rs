@@ -43,6 +43,19 @@ pub struct Check {
     pub duration_secs: Option<i64>,
 }
 
+/// Un commit de la PR.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PrCommit {
+    /// Identifiant abrégé (7 caractères).
+    pub sha: String,
+    /// Première ligne du message.
+    pub headline: String,
+    /// Login GitHub, à défaut le nom de l'auteur du commit.
+    pub author: String,
+    pub date: Option<DateTime<Utc>>,
+    pub url: Option<String>,
+}
+
 /// Contenu chargé à l'ouverture d'une PR : description rendue par GitHub et détail des checks.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Details {
@@ -51,6 +64,9 @@ pub struct Details {
     pub checks: Vec<Check>,
     /// Nombre total de checks sur le commit (peut dépasser `checks`, la requête en charge 100 max).
     pub total_checks: usize,
+    /// Commits de la PR, du plus ancien au plus récent (100 au plus).
+    pub commits: Vec<PrCommit>,
+    pub total_commits: usize,
 }
 
 impl Details {
@@ -69,6 +85,8 @@ pub struct Pr {
     pub repo: String,
     pub branch: String,
     pub author: String,
+    /// Photo de profil de l'auteur (vide si inconnue).
+    pub avatar_url: String,
     pub mine: bool,
     pub review: Review,
     pub ci: Ci,
@@ -109,6 +127,21 @@ impl Pr {
     /// Ma PR approuvée, CI verte ou absente : prête à merger.
     pub fn ready(&self) -> bool {
         self.mine && matches!(self.review, Review::Approved(_)) && matches!(self.ci, Ci::Ok | Ci::None)
+    }
+
+    /// Faut-il proposer le bouton « Merger » sur la ligne ? Ma PR, CI verte ou absente, et :
+    /// approuvée, ou sans review demandée quand GitHub la juge mergeable (repo sans review obligatoire).
+    /// Une PR dont des reviews sont en attente n'est jamais proposée.
+    pub fn merge_offered(&self) -> bool {
+        self.mine
+            && !self.draft
+            && self.caps.can_merge
+            && matches!(self.ci, Ci::Ok | Ci::None)
+            && match &self.review {
+                Review::Approved(_) => true,
+                Review::Pending(reviewers) => reviewers.is_empty() && self.caps.merge_state == MergeState::Clean,
+                Review::ChangesRequested | Review::Draft | Review::RequestedFromMe => false,
+            }
     }
 
     pub fn requested_from_me(&self) -> bool {
@@ -730,6 +763,7 @@ mod tests {
             repo: repo.into(),
             branch: branch.into(),
             author: if mine { "me".into() } else { "julie".into() },
+            avatar_url: String::new(),
             mine,
             ticket: m.extract(title, branch),
             review,
@@ -854,6 +888,30 @@ mod tests {
         blocked.caps.merge_state = MergeState::Dirty;
         assert_eq!(feature_merge_plan(&[front, blocked]).unwrap_err(), "api#20 : conflits");
         assert!(feature_merge_plan(&[bo]).is_err());
+    }
+
+    #[test]
+    fn merge_button_rules() {
+        let mut p = pr(1, "api", "x", "x", true, Review::Pending(vec![]), Ci::Ok);
+        assert!(p.merge_offered(), "sans review demandée et mergeable : proposé");
+        p.review = Review::Pending(vec!["julie".into()]);
+        assert!(!p.merge_offered(), "review en attente : pas proposé");
+        p.review = Review::Approved(1);
+        assert!(p.merge_offered());
+        p.ci = Ci::Fail;
+        assert!(!p.merge_offered());
+        p.ci = Ci::Ok;
+        p.caps.can_merge = false;
+        assert!(!p.merge_offered());
+        p.caps.can_merge = true;
+        p.mine = false;
+        assert!(!p.merge_offered());
+        p.mine = true;
+        p.review = Review::Pending(vec![]);
+        p.caps.merge_state = MergeState::Blocked;
+        assert!(!p.merge_offered(), "bloquée par GitHub et pas approuvée : pas proposé");
+        p.review = Review::Approved(1);
+        assert!(p.merge_offered(), "approuvée : proposé, le dialogue prévient si GitHub bloque");
     }
 
     #[test]

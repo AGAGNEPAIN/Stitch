@@ -1,6 +1,7 @@
 //! Panneau latéral d'une PR : description et détail des checks CI.
 
 use super::ci::{check_icon, check_label, ci_cell, fmt_secs};
+use super::commit_list::CommitList;
 use super::pr_row::review_pill;
 use crate::SyncState;
 use crate::github::Api;
@@ -62,7 +63,7 @@ pub(super) fn PrDrawer(pr: Pr, api: Signal<Option<Api>>, sync: Signal<SyncState>
             }
             div { class: "drawer-body",
                 section { class: "drawer-sec",
-                    h3 { "CI" {ci_cell(pr.ci)} }
+                    h3 { "CI" {ci_cell(pr.ci, false)} }
                     match state.clone() {
                         None => rsx! { p { class: "note", "Chargement…" } },
                         Some(Err(e)) => rsx! { div { class: "banner", "{e}" } },
@@ -108,11 +109,24 @@ pub(super) fn PrDrawer(pr: Pr, api: Signal<Option<Api>>, sync: Signal<SyncState>
                 }
                 section { class: "drawer-sec",
                     h3 { "Description" }
-                    match state {
+                    match state.clone() {
                         None => rsx! { p { class: "note", "Chargement…" } },
                         Some(Err(_)) => rsx! {},
                         Some(Ok(d)) if d.body_html.trim().is_empty() => rsx! { p { class: "note", "Pas de description." } },
                         Some(Ok(d)) => rsx! { div { class: "md", dangerous_inner_html: "{d.body_html}" } },
+                    }
+                }
+                section { class: "drawer-sec",
+                    h3 {
+                        "Commits"
+                        if let Some(Ok(d)) = &state {
+                            span { class: "h3-count", "{d.total_commits}" }
+                        }
+                    }
+                    match state {
+                        None => rsx! { p { class: "note", "Chargement…" } },
+                        Some(Err(_)) => rsx! {},
+                        Some(Ok(d)) => rsx! { CommitList { commits: d.commits.clone(), total: d.total_commits, now } },
                     }
                 }
             }

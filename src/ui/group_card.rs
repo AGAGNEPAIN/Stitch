@@ -14,6 +14,7 @@ pub(super) fn GroupCard(
     now: DateTime<Utc>,
     ticket_url: Option<String>,
     busy: Option<String>,
+    show_author: bool,
     on_menu: EventHandler<(Pr, f64, f64)>,
     on_open: EventHandler<String>,
     on_merge: EventHandler<Pr>,
@@ -39,6 +40,10 @@ pub(super) fn GroupCard(
         _ => None,
     };
     let show_head = by != GroupBy::List;
+    // Dans une feature, le ticket et le préfixe « feat: » sont déjà dits par l'en-tête : on les retire des lignes.
+    let clean_titles = is_feature && matches!(group.kind, GroupKind::Ticket | GroupKind::Linked);
+    let group_key = group.key.clone();
+    let row_title = move |p: &Pr| if clean_titles { model::clean_title(&p.title, group_key.as_deref()) } else { p.title.clone() };
     let title = group.title.clone();
     // Merge de la feature : proposé si toutes ses PR sont hors brouillon et que j'ai le droit de les merger.
     let feature_label = group.key.clone().unwrap_or_else(|| group.title.clone());
@@ -113,9 +118,19 @@ pub(super) fn GroupCard(
                 }
             }
             if !closed || !show_head {
-                div { class: "rows",
+                div { class: if show_author { "rows" } else { "rows no-author" },
                     for p in group.prs.iter().cloned() {
-                        PrRow { key: "{p.id}", busy: busy.as_deref() == Some(p.id.as_str()), pr: p, now, on_menu, on_open, on_merge }
+                        PrRow {
+                            key: "{p.id}",
+                            busy: busy.as_deref() == Some(p.id.as_str()),
+                            title: row_title(&p),
+                            show_author,
+                            pr: p,
+                            now,
+                            on_menu,
+                            on_open,
+                            on_merge,
+                        }
                     }
                 }
             }

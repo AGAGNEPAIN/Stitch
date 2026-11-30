@@ -6,32 +6,58 @@ use crate::model::{self, MergeState, Pr, Review};
 use chrono::{DateTime, Utc};
 use dioxus::prelude::*;
 
+// `title` : titre affiché, nettoyé dans les groupes qui portent déjà le ticket.
+// `show_author` : faux dans la vue « Mes PR », où la colonne ne dirait que « Moi ».
 #[component]
 pub(super) fn PrRow(
     pr: Pr,
+    title: String,
     now: DateTime<Utc>,
     busy: bool,
+    show_author: bool,
     on_menu: EventHandler<(Pr, f64, f64)>,
     on_open: EventHandler<String>,
     on_merge: EventHandler<Pr>,
 ) -> Element {
     let (pill_class, pill_label) = review_pill(&pr.review);
     let initials: String = pr.author.chars().take(2).collect();
-    let author = if pr.mine { "Moi".to_string() } else { pr.author.clone() };
     let age = model::age(pr.updated_at, now);
     let fresh = pr.is_fresh(now);
     let linked = pr.linked.join(", ");
-    let show_merge = pr.ready() && pr.caps.can_merge;
+    let show_merge = pr.merge_offered();
+    let approved = matches!(pr.review, Review::Approved(_));
+    // Approuvée : bouton vert. Sinon (repo sans review obligatoire) : bouton discret.
+    let merge_class = if approved { "btn-merge" } else { "btn-merge quiet" };
+    let merge_tip = if approved { "Merger la PR" } else { "Aucune review en attente : GitHub autorise le merge" };
     let merge_pr = pr.clone();
     let menu_pr = pr.clone();
     let open_id = pr.id.clone();
+    let key_id = pr.id.clone();
 
     rsx! {
-        div { class: "row", title: "Voir la description et la CI", onclick: move |_| on_open.call(open_id.clone()),
+        div {
+            class: "row",
+            tabindex: "0",
+            onclick: move |_| on_open.call(open_id.clone()),
+            // Entrée ou Espace ouvre le panneau de détails.
+            onkeydown: move |e: KeyboardEvent| match e.key() {
+                Key::Enter => on_open.call(key_id.clone()),
+                Key::Character(c) if c == " " => {
+                    e.prevent_default();
+                    on_open.call(key_id.clone());
+                }
+                _ => {}
+            },
             span { class: if pr.needs_me() { "flag on" } else { "flag" } }
             span { class: "cell-main",
                 span { class: "cell-title",
-                    a { href: "{pr.url}", title: "{pr.title}", onclick: move |e: MouseEvent| e.stop_propagation(), "{pr.title}" }
+                    a {
+                        href: "{pr.url}",
+                        title: "{pr.title}",
+                        onclick: move |e: MouseEvent| e.stop_propagation(),
+                        onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
+                        "{title}"
+                    }
                     span { class: "num", "#{pr.number}" }
                     for (cls, label, tip) in badges(&pr) {
                         span { key: "{label}", class: "badge {cls}", title: "{tip}", "{label}" }
@@ -45,17 +71,32 @@ pub(super) fn PrRow(
                     span { class: "branch", " · {pr.branch}" }
                 }
             }
-            span { class: "author", span { class: "avatar", "{initials}" } "{author}" }
+            if show_author {
+                span { class: "author",
+                    if !pr.mine {
+                        span { class: "avatar",
+                            "{initials}"
+                            if !pr.avatar_url.is_empty() {
+                                img { src: "{pr.avatar_url}", alt: "" }
+                            }
+                        }
+                        "{pr.author}"
+                    }
+                }
+            }
             span { span { class: pill_class, title: "{pill_label}", "{pill_label}" } }
-            {ci_cell(pr.ci)}
+            {ci_cell(pr.ci, true)}
             span { class: "diff", span { class: "add", "+{pr.additions}" } " " span { class: "del", "−{pr.deletions}" } }
             span { class: if fresh { "age fresh" } else { "age" }, "{age}" }
-            span { class: "row-actions", onclick: move |e: MouseEvent| e.stop_propagation(),
+            span {
+                class: "row-actions",
+                onclick: move |e: MouseEvent| e.stop_propagation(),
+                onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                 if busy {
                     span { class: "working", "En cours…" }
                 } else {
                     if show_merge {
-                        button { class: "btn-merge", onclick: move |_| on_merge.call(merge_pr.clone()), "Merger" }
+                        button { class: "{merge_class}", title: "{merge_tip}", onclick: move |_| on_merge.call(merge_pr.clone()), "Merger" }
                     }
                     button {
                         class: "icon-btn small",

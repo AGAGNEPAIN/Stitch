@@ -8,6 +8,7 @@
 mod action_dialog;
 mod action_menu;
 mod ci;
+mod commit_list;
 mod dashboard;
 mod feature_dialog;
 mod group_card;
