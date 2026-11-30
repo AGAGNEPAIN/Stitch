@@ -3,15 +3,21 @@
 use crate::model::{CheckState, Ci};
 use dioxus::prelude::*;
 
-pub(super) fn ci_cell(ci: Ci) -> Element {
+/// État de la CI d'une PR. En mode `quiet` (liste), un succès se réduit à une coche discrète :
+/// seuls l'échec et l'« en cours » portent du texte et attirent l'œil.
+pub(super) fn ci_cell(ci: Ci, quiet: bool) -> Element {
     match ci {
         Ci::Ok => rsx! {
-            span { class: "ci",
+            span { class: if quiet { "ci ok quiet" } else { "ci ok" }, title: "CI réussie",
                 svg { width: "16", height: "16", view_box: "0 0 24 24", fill: "none", stroke: "#25a74c", stroke_width: "2", stroke_linecap: "round", "aria-hidden": "true",
                     circle { cx: "12", cy: "12", r: "9" }
                     path { d: "M8 12.5l2.5 2.5L16 9.5" }
                 }
-                "CI OK"
+                if quiet {
+                    span { class: "sr-only", "CI réussie" }
+                } else {
+                    "CI OK"
+                }
             }
         },
         Ci::Fail => rsx! {
@@ -24,15 +30,15 @@ pub(super) fn ci_cell(ci: Ci) -> Element {
             }
         },
         Ci::Running => rsx! {
-            span { class: "ci",
-                svg { width: "16", height: "16", view_box: "0 0 24 24", fill: "none", stroke: "#ef9511", stroke_width: "2", stroke_linecap: "round", "aria-hidden": "true",
+            span { class: "ci run",
+                svg { width: "16", height: "16", view_box: "0 0 24 24", fill: "none", stroke: "#92befe", stroke_width: "2", stroke_linecap: "round", "aria-hidden": "true",
                     circle { cx: "12", cy: "12", r: "9", stroke_dasharray: "4 3" }
-                    circle { cx: "12", cy: "12", r: "2", fill: "#ef9511" }
+                    circle { cx: "12", cy: "12", r: "2", fill: "#92befe" }
                 }
                 "En cours"
             }
         },
-        Ci::None => rsx! { span { class: "ci", "—" } },
+        Ci::None => rsx! { span { class: "ci", title: "Pas de CI", "—" } },
     }
 }
 
@@ -40,7 +46,7 @@ pub(super) fn check_icon(state: CheckState) -> Element {
     let (color, shape) = match state {
         CheckState::Success => ("#25a74c", rsx! { circle { cx: "12", cy: "12", r: "9" } path { d: "M8 12.5l2.5 2.5L16 9.5" } }),
         CheckState::Failure => ("#da2828", rsx! { circle { cx: "12", cy: "12", r: "9" } path { d: "M9 9l6 6M15 9l-6 6" } }),
-        CheckState::Running => ("#ef9511", rsx! { circle { cx: "12", cy: "12", r: "9", stroke_dasharray: "4 3" } circle { cx: "12", cy: "12", r: "2", fill: "#ef9511" } }),
+        CheckState::Running => ("#92befe", rsx! { circle { cx: "12", cy: "12", r: "9", stroke_dasharray: "4 3" } circle { cx: "12", cy: "12", r: "2", fill: "#92befe" } }),
         CheckState::Cancelled => ("#8f8f8f", rsx! { circle { cx: "12", cy: "12", r: "9" } path { d: "M8 12h8" } }),
         CheckState::Skipped => ("#8f8f8f", rsx! { circle { cx: "12", cy: "12", r: "9", stroke_dasharray: "2 3" } }),
     };

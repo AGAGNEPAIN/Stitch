@@ -1,5 +1,5 @@
 use crate::config::Config;
-use crate::model::{Caps, Check, CheckState, Ci, Details, MergeMethod, MergeState, Pr, Review, TicketMatcher};
+use crate::model::{Caps, Check, CheckState, Ci, Details, MergeMethod, MergeState, Pr, PrCommit, Review, TicketMatcher};
 use anyhow::{Context, Result, anyhow, bail};
 use chrono::{DateTime, Utc};
 use reqwest::{StatusCode, header};
@@ -87,6 +87,10 @@ query($id: ID!) {
   node(id: $id) {
     ... on PullRequest {
       bodyHTML
+      allCommits: commits(first: 100) {
+        totalCount
+        nodes { commit { abbreviatedOid messageHeadline committedDate url author { name user { login } } } }
+      }
       commits(last: 1) {
         nodes {
           commit {
@@ -133,11 +137,28 @@ fn parse_details(node: &Value) -> Details {
         .map(|nodes| nodes.iter().filter_map(parse_check).collect())
         .unwrap_or_default();
     checks.sort_by(|a, b| a.state.cmp(&b.state).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
+    let commits: Vec<PrCommit> = node["allCommits"]["nodes"]
+        .as_array()
+        .map(|nodes| nodes.iter().filter_map(parse_commit).collect())
+        .unwrap_or_default();
     Details {
         body_html: node["bodyHTML"].as_str().unwrap_or_default().to_string(),
         total_checks: contexts["totalCount"].as_u64().map_or(checks.len(), |n| n as usize),
         checks,
+        total_commits: node["allCommits"]["totalCount"].as_u64().map_or(commits.len(), |n| n as usize),
+        commits,
     }
+}
+
+fn parse_commit(v: &Value) -> Option<PrCommit> {
+    let c = &v["commit"];
+    Some(PrCommit {
+        sha: c["abbreviatedOid"].as_str()?.to_string(),
+        headline: c["messageHeadline"].as_str().unwrap_or_default().to_string(),
+        author: c["author"]["user"]["login"].as_str().or(c["author"]["name"].as_str()).unwrap_or_default().to_string(),
+        date: c["committedDate"].as_str().and_then(|s| DateTime::parse_from_rfc3339(s).ok()).map(|d| d.with_timezone(&Utc)),
+        url: c["url"].as_str().map(String::from),
+    })
 }
 
 fn parse_check(v: &Value) -> Option<Check> {
@@ -201,7 +222,7 @@ fragment P on PullRequest {
   viewerCanClose viewerCanUpdate viewerCanUpdateBranch viewerCanEnableAutoMerge viewerCanDisableAutoMerge
   autoMergeRequest { mergeMethod }
   headRef { id }
-  author { login }
+  author { login avatarUrl(size: 48) }
   repository {
     name owner { login } viewerPermission viewerDefaultMergeMethod
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed deleteBranchOnMerge
@@ -242,7 +263,7 @@ struct Node {
     additions: u64,
     deletions: u64,
     review_decision: Option<String>,
-    author: Option<Login>,
+    author: Option<Author>,
     repository: Repo,
     review_requests: Conn<ReviewRequest>,
     latest_opinionated_reviews: Conn<State>,
@@ -251,6 +272,12 @@ struct Node {
 #[derive(Deserialize)]
 struct Login {
     login: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Author {
+    login: String,
+    avatar_url: Option<String>,
 }
 #[derive(Deserialize)]
 struct IdNode {
@@ -366,6 +393,7 @@ impl GitHub {
 }
 
 fn to_pr(n: Node, me: &str, requested: bool, matcher: &TicketMatcher) -> Pr {
+    let avatar_url = n.author.as_ref().and_then(|a| a.avatar_url.clone()).unwrap_or_default();
     let author = n.author.map(|a| a.login).unwrap_or_else(|| "ghost".into());
     let mine = author.eq_ignore_ascii_case(me);
     let approvals = n
@@ -457,6 +485,7 @@ fn to_pr(n: Node, me: &str, requested: bool, matcher: &TicketMatcher) -> Pr {
         repo: n.repository.name,
         branch: n.head_ref_name,
         author,
+        avatar_url,
         mine,
         review,
         ci,
@@ -493,6 +522,19 @@ fn demo_details(pr: &Pr) -> Details {
         ]
     };
     checks.sort_by(|a, b| a.state.cmp(&b.state).then_with(|| a.name.cmp(&b.name)));
+    let now = Utc::now();
+    let commit = |sha: &str, headline: &str, mins: i64| PrCommit {
+        sha: sha.into(),
+        headline: headline.into(),
+        author: pr.author.clone(),
+        date: Some(now - chrono::Duration::minutes(mins)),
+        url: Some(format!("{}/commits", pr.url)),
+    };
+    let commits = vec![
+        commit("a1b2c3d", "Premier jet de la fonctionnalité", 2900),
+        commit("e4f5a6b", "Ajoute les tests", 1500),
+        commit("9c8d7e6", "Corrige les erreurs de lint", 120),
+    ];
     Details {
         body_html: format!(
             "<h2>Contexte</h2><p>{}</p><h2>Changements</h2><ul><li>Nouvelle logique côté serveur</li><li>Tests ajoutés</li></ul>\
@@ -503,6 +545,8 @@ fn demo_details(pr: &Pr) -> Details {
         ),
         total_checks: checks.len(),
         checks,
+        total_commits: commits.len(),
+        commits,
     }
 }
 
@@ -519,6 +563,7 @@ pub fn demo_snapshot() -> Snapshot {
         repo: repo.into(),
         branch: branch.into(),
         author: author.into(),
+        avatar_url: String::new(),
         refs: Vec::new(),
         linked: Vec::new(),
         mine: author == "antoine",
@@ -569,6 +614,12 @@ mod tests {
     fn parses_checks_and_sorts_failures_first() {
         let node = json!({
             "bodyHTML": "<p>Hello</p>",
+            "allCommits": { "totalCount": 3, "nodes": [
+                { "commit": { "abbreviatedOid": "a1b2c3d", "messageHeadline": "Premier jet", "committedDate": "2026-01-01T10:00:00Z",
+                              "url": "https://github.com/acme/api/commit/a1b2c3d", "author": { "name": "Antoine", "user": { "login": "antoine" } } } },
+                { "commit": { "abbreviatedOid": "e4f5a6b", "messageHeadline": "Sans compte GitHub", "committedDate": null,
+                              "url": null, "author": { "name": "Julie", "user": null } } }
+            ] },
             "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "contexts": {
                 "totalCount": 4,
                 "nodes": [
@@ -593,6 +644,13 @@ mod tests {
         assert_eq!(d.checks[3].duration_secs, Some(90));
         assert_eq!(d.checks[3].group.as_deref(), Some("CI"));
         assert_eq!(d.count(CheckState::Running), 2);
+        assert_eq!(d.total_commits, 3);
+        assert_eq!(d.commits.len(), 2);
+        assert_eq!(d.commits[0].author, "antoine");
+        assert_eq!(d.commits[0].sha, "a1b2c3d");
+        assert!(d.commits[0].date.is_some());
+        assert_eq!(d.commits[1].author, "Julie", "sans compte GitHub : le nom du commit");
+        assert!(d.commits[1].url.is_none());
     }
 
     #[test]

@@ -357,6 +357,7 @@ pub fn Dashboard(
                                         now: now_v,
                                         ticket_url: ticket_url.clone(),
                                         busy: busy(),
+                                        show_author: view() != View::Mine,
                                         on_menu: open_menu,
                                         on_open: move |id: String| selected.set(Some(id)),
                                         on_merge: move |pr: Pr| dialog.set(Some(Dialog::Merge(pr))),
