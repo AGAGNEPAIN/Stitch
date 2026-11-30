@@ -147,6 +147,7 @@ mod tests {
             branch: "b".into(),
             author: if mine { "me".into() } else { "julie".into() },
             avatar_url: String::new(),
+            cross_repo: false,
             mine,
             review,
             ci,

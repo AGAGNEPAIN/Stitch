@@ -96,6 +96,7 @@ Tout se règle dans l'app : bouton **⚙ Réglages** en haut à droite. Les chan
 | `ticket_url = "https://…/browse/"` | ajoute un lien « Ticket ↗ » sur chaque feature |
 | `full_refresh_secs = 30` | intervalle de synchro (minimum 10) |
 | `hidden_repos = ["…"]` | repos décochés au démarrage |
+| `code_dirs = ["~/Projects"]` | dossiers de tes clones (recherche récursive), pour le checkout des branches |
 | `notifications = true` | notifications macOS |
 | `check_updates = true` | prévient quand une nouvelle version est publiée (une requête publique par jour) |
 | `token = "ghp_…"` | jeton GitHub (par défaut `$GITHUB_TOKEN`, `$GH_TOKEN`, puis `gh auth token`) |
@@ -105,6 +106,8 @@ Tout se règle dans l'app : bouton **⚙ Réglages** en haut à droite. Les chan
 Menu **⋯** sur chaque PR : merger (méthode autorisée par le repo, suppression de branche), auto-merge quand c'est prêt, approuver avec commentaire, prête pour review / repasser en brouillon, mettre à jour la branche, fermer, copier la branche ou `gh pr checkout`. Le bouton **Merger** apparaît directement sur tes PR approuvées et vertes. Les actions irréversibles demandent confirmation.
 
 **Merger la feature** (en-tête du groupe) : proposé quand toutes les PR de la feature sont prêtes — ni brouillon, ni conflit, CI verte, aucune review attendue de ta part. Sinon le bouton est grisé et son info-bulle dit pourquoi. Le merge s'arrête à la première erreur.
+
+**Checkout en local** : menu **⋯ › Checkout en local** sur une PR, ou bouton **Checkout** dans l'en-tête d'une feature (une branche par repo ; si une feature a plusieurs PR dans le même repo, tu choisis laquelle). Indique tes dossiers de code dans les Réglages : PR viewer retrouve chaque clone d'après son remote GitHub, récupère la branche (`git fetch`) puis bascule dessus. Un clone avec des modifications non commitées est refusé, et une branche locale qui a divergé n'est jamais écrasée. Les PR venant d'un fork arrivent dans une branche `pr-N`.
 
 **Notifications** : au premier envoi, macOS peut demander l'autorisation ; sinon, active PR viewer dans *Réglages Système › Notifications*. Au-delà de 4 changements d'un coup (au réveil du Mac par exemple), un seul résumé.
 

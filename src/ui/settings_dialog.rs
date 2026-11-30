@@ -8,11 +8,17 @@ pub(super) fn split_list(s: &str) -> Vec<String> {
     s.split([',', ' ', '\n']).map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
 }
 
+/// Un chemin par ligne (les chemins peuvent contenir des espaces).
+pub(super) fn split_lines(s: &str) -> Vec<String> {
+    s.lines().map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect()
+}
+
 #[component]
 pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_save: EventHandler<Config>, on_test: EventHandler<()>) -> Element {
     let mut orgs = use_signal(|| config.orgs.join(", "));
     let mut prefixes = use_signal(|| config.ticket_prefixes.join(", "));
     let mut ticket_url = use_signal(|| config.ticket_url.clone().unwrap_or_default());
+    let mut code_dirs = use_signal(|| config.code_dirs.join("\n"));
     let mut interval = use_signal(|| config.full_refresh_secs.to_string());
     let mut notifications = use_signal(|| config.notifications);
     let mut check_updates = use_signal(|| config.check_updates);
@@ -38,6 +44,7 @@ pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_sav
             ticket_prefixes: prefixes,
             ticket_url: (!url.is_empty()).then_some(url),
             full_refresh_secs: secs,
+            code_dirs: split_lines(&code_dirs()),
             notifications: notifications(),
             check_updates: check_updates(),
             token: (!token.is_empty()).then_some(token),
@@ -81,6 +88,13 @@ pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_sav
                 span { class: "help", "La clé du ticket est ajoutée à la fin." }
             }
 
+            div { class: "settings-section", "Checkout en local" }
+            label { class: "field",
+                "Dossiers de code"
+                textarea { rows: "3", placeholder: "~/Projects", value: "{code_dirs}", oninput: move |e| code_dirs.set(e.value()), spellcheck: "false" }
+                span { class: "help", "Un dossier par ligne, parcouru récursivement. Sert à retrouver tes clones (d’après leur remote GitHub) pour basculer sur la branche d’une PR." }
+            }
+
             div { class: "settings-section", "Synchro et notifications" }
             label { class: "field",
                 "Intervalle de synchro (secondes)"
@@ -111,11 +125,12 @@ pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_sav
 
 #[cfg(test)]
 mod tests {
-    use super::split_list;
+    use super::{split_lines, split_list};
 
     #[test]
     fn splits_lists() {
         assert_eq!(split_list(" acme, foo  bar,,"), vec!["acme", "foo", "bar"]);
         assert!(split_list("  ").is_empty());
+        assert_eq!(split_lines(" ~/Projects \n\n ~/Mes Projets/Perso\n"), vec!["~/Projects", "~/Mes Projets/Perso"]);
     }
 }

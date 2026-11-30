@@ -474,6 +474,7 @@ fn to_pr(n: Node, me: &str, requested: bool, matcher: &TicketMatcher) -> Pr {
     Pr {
         caps,
         draft: n.is_draft,
+        cross_repo: n.is_cross_repository,
         ticket: matcher.extract(&n.title, &n.head_ref_name),
         refs: crate::model::parse_refs(&n.body, &n.repository.owner.login, &n.repository.name),
         linked: Vec::new(),
@@ -564,6 +565,7 @@ pub fn demo_snapshot() -> Snapshot {
         branch: branch.into(),
         author: author.into(),
         avatar_url: String::new(),
+        cross_repo: false,
         refs: Vec::new(),
         linked: Vec::new(),
         mine: author == "antoine",

@@ -96,6 +96,8 @@ pub struct Pr {
     pub created_at: DateTime<Utc>,
     pub ticket: Option<String>,
     pub draft: bool,
+    /// PR ouverte depuis un fork : sa branche n'existe pas sur le repo.
+    pub cross_repo: bool,
     /// Actions permises et paramètres de merge du repo.
     pub caps: Caps,
     /// PR citées dans la description.
@@ -764,6 +766,7 @@ mod tests {
             branch: branch.into(),
             author: if mine { "me".into() } else { "julie".into() },
             avatar_url: String::new(),
+            cross_repo: false,
             mine,
             ticket: m.extract(title, branch),
             review,
