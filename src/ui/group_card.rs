@@ -19,6 +19,7 @@ pub(super) fn GroupCard(
     on_open: EventHandler<String>,
     on_merge: EventHandler<Pr>,
     on_merge_feature: EventHandler<(String, Vec<Pr>)>,
+    on_checkout: EventHandler<(String, Vec<Pr>)>,
     on_toggle: EventHandler<MouseEvent>,
 ) -> Element {
     let is_feature = by == GroupBy::Feature;
@@ -86,6 +87,20 @@ pub(super) fn GroupCard(
                         }
                         if let Some(href) = link {
                             a { href: "{href}", onclick: move |e: MouseEvent| e.stop_propagation(), "Ticket ↗" }
+                        }
+                        if is_feature && !no_ticket {
+                            button {
+                                class: "btn-merge quiet",
+                                title: "Basculer tes clones locaux sur les branches de cette feature",
+                                onclick: {
+                                    let (label, prs) = (feature_label.clone(), group.prs.clone());
+                                    move |e: MouseEvent| {
+                                        e.stop_propagation();
+                                        on_checkout.call((label.clone(), prs.clone()));
+                                    }
+                                },
+                                "Checkout"
+                            }
                         }
                         match feature_plan {
                             Some(Ok(plan)) => {

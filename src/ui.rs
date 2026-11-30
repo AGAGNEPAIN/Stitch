@@ -7,6 +7,7 @@
 
 mod action_dialog;
 mod action_menu;
+mod checkout_dialog;
 mod ci;
 mod commit_list;
 mod dashboard;

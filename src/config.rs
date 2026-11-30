@@ -17,6 +17,8 @@ pub struct Config {
     pub full_refresh_secs: u64,
     /// Repos masqués par défaut (nom court, ex. "libs-design-system").
     pub hidden_repos: Vec<String>,
+    /// Dossiers où sont tes clones (recherche récursive), pour le checkout des branches de PR. Ex. ["~/Projects"].
+    pub code_dirs: Vec<String>,
     /// Notifications macOS (review demandée, CI en échec, PR approuvée…).
     pub notifications: bool,
     /// Prévient quand une nouvelle version est publiée sur GitHub (une requête publique par jour).
@@ -32,6 +34,7 @@ impl Default for Config {
             ticket_url: None,
             full_refresh_secs: 30,
             hidden_repos: Vec::new(),
+            code_dirs: Vec::new(),
             notifications: true,
             check_updates: true,
         }
@@ -82,6 +85,7 @@ mod tests {
             ticket_url: Some("https://acme.atlassian.net/browse/".into()),
             full_refresh_secs: 45,
             hidden_repos: vec!["docs".into()],
+            code_dirs: vec!["~/Projects".into(), "~/Work".into()],
             notifications: false,
             check_updates: false,
             token: None,

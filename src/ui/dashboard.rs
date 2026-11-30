@@ -2,6 +2,7 @@
 
 use super::action_dialog::{ActionDialog, Dialog, can_delete_branch};
 use super::action_menu::{ActionMenu, MenuAt, MenuChoice};
+use super::checkout_dialog::CheckoutDialog;
 use super::feature_dialog::FeatureDialog;
 use super::group_card::GroupCard;
 use super::icons::gear_icon;
@@ -10,6 +11,7 @@ use super::settings_dialog::SettingsDialog;
 use super::toast::{Toast, ToastKind, push_toast};
 use super::update_banner::UpdateBanner;
 use crate::SyncState;
+use crate::checkout::{self, LocalClone, RepoIndex};
 use crate::config::Config;
 use crate::github::Api;
 use crate::model::{self, Action, GroupBy, GroupKind, Pr, View};
@@ -40,6 +42,71 @@ pub fn Dashboard(
     let mut busy = use_signal(|| None::<String>);
     let toasts = use_signal(Vec::<Toast>::new);
     let window = use_window();
+
+    // Checkout local : clones repérés dans les dossiers de code (scan au démarrage et à chaque changement des réglages).
+    let mut repo_index = use_signal(RepoIndex::new);
+    let mut checkout_dialog = use_signal(|| None::<(String, Vec<Pr>)>);
+    let mut checking_out = use_signal(|| false);
+    let _scan = use_resource(move || {
+        let dirs = config.read().code_dirs.clone();
+        async move {
+            let index = tokio::task::spawn_blocking(move || checkout::scan(&dirs)).await.unwrap_or_default();
+            repo_index.set(index);
+        }
+    });
+    let do_checkout = use_callback(move |jobs: Vec<(Pr, LocalClone)>| {
+        checkout_dialog.set(None);
+        checking_out.set(true);
+        spawn(async move {
+            for (pr, clone) in jobs {
+                let label = pr.short_ref();
+                let result = tokio::task::spawn_blocking(move || checkout::checkout(&clone, &pr))
+                    .await
+                    .unwrap_or_else(|e| Err(e.to_string()));
+                match result {
+                    Ok(out) => {
+                        push_toast(toasts, ToastKind::Ok, format!("{label} : sur la branche {}", out.branch));
+                        if let Some(note) = out.note {
+                            push_toast(toasts, ToastKind::Error, format!("{label} : {note}"));
+                        }
+                    }
+                    Err(e) => push_toast(toasts, ToastKind::Error, format!("{label} : {e}")),
+                }
+            }
+            checking_out.set(false);
+        });
+    });
+    // Une seule PR : on retrouve son clone (nouveau scan si besoin) et on bascule directement.
+    let checkout_pr = use_callback(move |pr: Pr| {
+        let dirs = config.peek().code_dirs.clone();
+        if dirs.is_empty() {
+            push_toast(toasts, ToastKind::Error, "Indique tes dossiers de code dans Réglages pour utiliser le checkout.".into());
+            return;
+        }
+        spawn(async move {
+            let mut found = checkout::find(&repo_index.peek(), &pr);
+            if found.is_none() {
+                let index = tokio::task::spawn_blocking(move || checkout::scan(&dirs)).await.unwrap_or_default();
+                found = checkout::find(&index, &pr);
+                repo_index.set(index);
+            }
+            match found {
+                Some(clone) => do_checkout.call(vec![(pr, clone)]),
+                None => push_toast(
+                    toasts,
+                    ToastKind::Error,
+                    format!("Aucun clone de {}/{} trouvé dans tes dossiers de code.", pr.owner, pr.repo),
+                ),
+            }
+        });
+    });
+    let checkout_feature = use_callback(move |(label, prs): (String, Vec<Pr>)| {
+        if config.peek().code_dirs.is_empty() {
+            push_toast(toasts, ToastKind::Error, "Indique tes dossiers de code dans Réglages pour utiliser le checkout.".into());
+        } else {
+            checkout_dialog.set(Some((label, prs)));
+        }
+    });
 
     let run = use_callback(move |(pr, action): (Pr, Action)| {
         let Some(client) = api.read().clone() else {
@@ -362,6 +429,7 @@ pub fn Dashboard(
                                         on_open: move |id: String| selected.set(Some(id)),
                                         on_merge: move |pr: Pr| dialog.set(Some(Dialog::Merge(pr))),
                                         on_merge_feature: move |(label, plan): (String, Vec<Pr>)| dialog.set(Some(Dialog::Feature(label, plan))),
+                                        on_checkout: checkout_feature,
                                         on_toggle: move |_| {
                                             let mut t = toggled.write();
                                             if !t.remove(&id2) {
@@ -389,6 +457,7 @@ pub fn Dashboard(
                         menu.set(None);
                         match choice {
                             MenuChoice::Open => selected.set(Some(pr.id.clone())),
+                            MenuChoice::Checkout => checkout_pr.call(pr),
                             MenuChoice::Run(action) => run((pr, action)),
                             MenuChoice::Ask(make) => dialog.set(Some(make(pr))),
                             MenuChoice::Copy(text, what) => match copy(&text) {
@@ -399,7 +468,16 @@ pub fn Dashboard(
                     },
                 }
             }
-            if let Some(Dialog::Feature(label, plan)) = dialog() {
+            if let Some((label, prs)) = checkout_dialog() {
+                CheckoutDialog {
+                    label,
+                    prs,
+                    index: repo_index(),
+                    busy: checking_out(),
+                    on_cancel: move |_| checkout_dialog.set(None),
+                    on_confirm: move |jobs: Vec<(Pr, LocalClone)>| do_checkout.call(jobs),
+                }
+            } else if let Some(Dialog::Feature(label, plan)) = dialog() {
                 FeatureDialog {
                     label,
                     plan,

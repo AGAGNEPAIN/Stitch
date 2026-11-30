@@ -16,6 +16,9 @@
 # Repos décochés au démarrage.
 # hidden_repos = ["libs-design-system"]
 
+# Dossiers où sont tes clones, parcourus récursivement : sert au « Checkout » des branches de PR.
+# code_dirs = ["~/Projects", "~/Work"]
+
 # Notifications macOS (review demandée, CI en échec, PR approuvée, conflits…).
 # notifications = true
 

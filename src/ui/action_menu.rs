@@ -20,6 +20,8 @@ pub(super) enum MenuChoice {
     Open,
     Run(Action),
     Ask(fn(Pr) -> Dialog),
+    /// Bascule le clone local sur la branche de la PR.
+    Checkout,
     /// Texte à copier, et ce que c'est (pour le toast).
     Copy(String, &'static str),
 }
@@ -35,6 +37,7 @@ pub(super) enum MenuItem {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum MenuChoiceKey {
     Details,
+    Checkout,
     CopyBranch,
     CopyCheckout,
     Approve,
@@ -51,6 +54,7 @@ pub(super) fn choice(key: MenuChoiceKey, pr: &Pr) -> MenuChoice {
     use MenuChoiceKey::*;
     match key {
         Details => MenuChoice::Open,
+        Checkout => MenuChoice::Checkout,
         CopyBranch => MenuChoice::Copy(pr.branch.clone(), "Nom de branche"),
         CopyCheckout => MenuChoice::Copy(format!("gh pr checkout {} -R {}/{}", pr.number, pr.owner, pr.repo), "Commande"),
         Approve => MenuChoice::Ask(Dialog::Approve),
@@ -70,6 +74,7 @@ pub(super) fn menu_items(pr: &Pr) -> Vec<MenuItem> {
     let c = &pr.caps;
     let mut items = vec![
         MenuItem::Pick("Description et CI", Details, false),
+        MenuItem::Pick("Checkout en local", Checkout, false),
         MenuItem::Link("Ouvrir sur GitHub", pr.url.clone()),
         MenuItem::Link("Voir les fichiers modifiés", format!("{}/files", pr.url)),
         MenuItem::Pick("Copier le nom de branche", CopyBranch, false),
