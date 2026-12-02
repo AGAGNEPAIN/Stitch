@@ -11,8 +11,8 @@ use std::time::Duration;
 /// Version de l'app en cours d'exécution.
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// Page de téléchargement (constante : on n'ouvre jamais une URL venue de la réponse de l'API).
-pub const RELEASES_URL: &str = "https://github.com/AGAGNEPAIN/pr-viewer/releases/latest";
-const LATEST_API: &str = "https://api.github.com/repos/AGAGNEPAIN/pr-viewer/releases/latest";
+pub const RELEASES_URL: &str = "https://github.com/AGAGNEPAIN/Stitch/releases/latest";
+const LATEST_API: &str = "https://api.github.com/repos/AGAGNEPAIN/Stitch/releases/latest";
 
 /// Une version plus récente que la courante.
 #[derive(Debug, Clone, PartialEq)]

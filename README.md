@@ -55,7 +55,7 @@ Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en 
 
 ## Télécharger
 
-Récupère le `.dmg` de la [dernière release](https://github.com/AGAGNEPAIN/pr-viewer/releases/latest) (Mac Apple Silicon), glisse **Stitch** dans Applications, puis connecte-toi avec `gh auth login` (ou renseigne un jeton dans les Réglages).
+Récupère le `.dmg` de la [dernière release](https://github.com/AGAGNEPAIN/Stitch/releases/latest) (Mac Apple Silicon), glisse **Stitch** dans Applications, puis connecte-toi avec `gh auth login` (ou renseigne un jeton dans les Réglages).
 
 > L'app n'est pas notarisée par Apple : au premier lancement, fais un clic droit sur l'app › **Ouvrir**, puis confirme.
 
@@ -63,7 +63,7 @@ Récupère le `.dmg` de la [dernière release](https://github.com/AGAGNEPAIN/pr-
 
 ```sh
 gh auth login                                              # le jeton est repris de `gh auth token`
-git clone https://github.com/AGAGNEPAIN/pr-viewer.git && cd pr-viewer
+git clone https://github.com/AGAGNEPAIN/Stitch.git && cd Stitch
 ./scripts/bundle-macos.sh                                  # compile, installe « Stitch.app » et la lance
 ```
 
