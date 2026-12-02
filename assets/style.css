@@ -98,9 +98,8 @@ button { font: inherit; cursor: pointer; }
 .cell-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .cell-repo { font-family: var(--mono); font-size: 12px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cell-repo .branch { color: var(--text-3); }
-.cell-title { display: flex; align-items: baseline; min-width: 0; white-space: nowrap; }
-.cell-title a { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.cell-title .num, .cell-title .badge { flex: none; }
+.cell-title { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.cell-title .num, .cell-title .badge { white-space: nowrap; }
 .cell-title a { color: var(--text); }
 .num { font-family: var(--mono); font-size: 12px; color: var(--text-3); margin-left: 6px; }
 .badge { display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 9999px; font-size: 11px; font-weight: 700; vertical-align: 1px; border: 1px solid; }

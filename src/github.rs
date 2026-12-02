@@ -217,7 +217,7 @@ pub struct Snapshot {
 
 const QUERY: &str = r#"
 fragment P on PullRequest {
-  id number title body url isDraft createdAt updatedAt headRefName headRefOid additions deletions reviewDecision
+  id number state title body url isDraft createdAt updatedAt headRefName headRefOid additions deletions reviewDecision
   mergeStateStatus isCrossRepository
   viewerCanClose viewerCanUpdate viewerCanUpdateBranch viewerCanEnableAutoMerge viewerCanDisableAutoMerge
   autoMergeRequest { mergeMethod }
@@ -243,6 +243,9 @@ query($mine: String!, $review: String!, $reviewed: String!) {
 struct Node {
     id: String,
     number: u64,
+    /// Lu en direct, contrairement à l'index de recherche qui garde une PR mergée « ouverte » quelques secondes.
+    #[serde(default)]
+    state: Option<String>,
     title: String,
     body: String,
     url: String,
@@ -344,6 +347,9 @@ impl GitHub {
             for raw in nodes {
                 // Les résultats non-PR arrivent sous forme d'objets vides : on les ignore.
                 let Ok(node) = serde_json::from_value::<Node>(raw) else { continue };
+                if node.state.as_deref().is_some_and(|s| s != "OPEN") {
+                    continue;
+                }
                 let pr = to_pr(node, &login, requested, &matcher);
                 prs.insert(pr.id.clone(), pr);
             }
