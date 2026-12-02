@@ -146,7 +146,10 @@ async fn update_loop(config: Signal<Config>, mut update: Signal<Option<update::R
             last_check = None;
         } else if last_check.is_none_or(|t| t.elapsed() >= EVERY) {
             // Un échec (hors ligne, quota…) n'est pas affiché : on réessaiera au prochain tour.
-            if let Ok(found) = update::check().await {
+            // Même jeton que la synchro (config, variables d'env, `gh auth token`), résolu hors du thread async.
+            let cfg = config.peek().clone();
+            let token = tokio::task::spawn_blocking(move || github::resolve_token(&cfg).ok()).await.ok().flatten();
+            if let Ok(found) = update::check(token.as_deref()).await {
                 if *update.peek() != found {
                     update.set(found);
                 }
