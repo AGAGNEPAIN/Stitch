@@ -21,7 +21,7 @@ pub struct Config {
     pub code_dirs: Vec<String>,
     /// Notifications macOS (review demandée, CI en échec, PR approuvée…).
     pub notifications: bool,
-    /// Prévient quand une nouvelle version est publiée sur GitHub (une requête publique par jour).
+    /// Prévient quand une nouvelle version est publiée sur GitHub (une requête par jour, avec le jeton GitHub).
     pub check_updates: bool,
 }
 
