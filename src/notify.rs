@@ -53,7 +53,7 @@ pub fn diff(prev: &[Pr], next: &[Pr]) -> Vec<Notice> {
 
 /// Identifiant de l'app installée. Doit rester identique à `BUNDLE_ID` dans `scripts/bundle-macos.sh`.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const BUNDLE_ID: &str = "io.github.agagnepain.pr-viewer";
+const BUNDLE_ID: &str = "io.github.agagnepain.stitch";
 
 /// Bundle id utilisé pour les notifications : celui de l'app installée,
 /// ou le Terminal quand l'app tourne via `cargo run` (sinon macOS ignore la notification).
@@ -104,7 +104,7 @@ pub fn send(n: Notice) {
 pub fn send_test() -> Result<(), String> {
     init().map_err(|e| format!("macOS ne reconnaît pas l’app ({e}). Lance-la depuis /Applications."))?;
     mac_notification_sys::Notification::new()
-        .title("PR viewer")
+        .title("Stitch")
         .subtitle("Notification de test")
         .message("Les notifications fonctionnent. Un clic sur une vraie notification ouvre la PR.")
         .send()

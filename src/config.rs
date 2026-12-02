@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-/// Configuration lue dans `~/.config/pr-viewer/config.toml` (tout est optionnel).
+/// Configuration lue dans `~/.config/stitch/config.toml` (tout est optionnel).
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Config {
@@ -43,7 +43,21 @@ impl Default for Config {
 
 impl Config {
     pub fn path() -> Option<PathBuf> {
-        dirs::home_dir().map(|h| h.join(".config/pr-viewer/config.toml"))
+        dirs::home_dir().map(|h| h.join(".config/stitch/config.toml"))
+    }
+
+    /// Reprend la config de l'ancien nom de l'app (`~/.config/pr-viewer/`) si la nouvelle n'existe pas encore.
+    fn migrate_legacy(path: &std::path::Path) {
+        let Some(old) = dirs::home_dir().map(|h| h.join(".config/pr-viewer/config.toml")) else {
+            return;
+        };
+        if path.exists() || !old.exists() {
+            return;
+        }
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = std::fs::copy(&old, path);
     }
 
     /// Charge la config ; un fichier absent donne la config par défaut.
@@ -51,6 +65,7 @@ impl Config {
         let Some(path) = Self::path() else {
             return Ok(Self::default());
         };
+        Self::migrate_legacy(&path);
         match std::fs::read_to_string(&path) {
             Ok(text) => toml::from_str(&text)
                 .map_err(|e| format!("Config invalide ({}) : {e}", path.display())),
@@ -66,7 +81,7 @@ impl Config {
             std::fs::create_dir_all(dir).map_err(|e| format!("Création de {} impossible : {e}", dir.display()))?;
         }
         let body = toml::to_string_pretty(self).map_err(|e| e.to_string())?;
-        let text = format!("# Réglages de PR viewer — modifiables depuis l’app (bouton Réglages).\n\n{body}");
+        let text = format!("# Réglages de Stitch — modifiables depuis l’app (bouton Réglages).\n\n{body}");
         let tmp = path.with_extension("toml.tmp");
         std::fs::write(&tmp, text).map_err(|e| format!("Écriture de {} impossible : {e}", tmp.display()))?;
         std::fs::rename(&tmp, &path).map_err(|e| format!("Écriture de {} impossible : {e}", path.display()))

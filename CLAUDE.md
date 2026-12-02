@@ -2,16 +2,16 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-PR viewer : app macOS de barre de menus (Rust 2024 + Dioxus 0.7 desktop) qui regroupe les pull requests GitHub par ticket. Le README, les messages de commit, les commentaires et les libellés d'UI sont en français : continue dans cette langue.
+Stitch : app macOS de barre de menus (Rust 2024 + Dioxus 0.7 desktop) qui regroupe les pull requests GitHub par ticket. Le README, les messages de commit, les commentaires et les libellés d'UI sont en français : continue dans cette langue.
 
 ## Commandes
 
 ```sh
 cargo run                       # données réelles (jeton : config, $GITHUB_TOKEN, $GH_TOKEN, puis `gh auth token`)
-PR_VIEWER_DEMO=1 cargo run      # données fictives, aucune requête réseau, actions simulées
+STITCH_DEMO=1 cargo run      # données fictives, aucune requête réseau, actions simulées
 cargo test                      # tous les tests (unitaires, dans les modules)
 cargo test <nom>                # un seul test, ex. `cargo test feature_merge_plan`
-./scripts/bundle-macos.sh [--no-install]   # compile en release, assemble « PR viewer.app » (et l'installe)
+./scripts/bundle-macos.sh [--no-install]   # compile en release, assemble « Stitch.app » (et l'installe)
 ./scripts/make-dmg.sh           # .dmg à partir du bundle
 ```
 
@@ -27,7 +27,7 @@ Pas de lint/format configurés au-delà de `cargo fmt`/`clippy` par défaut. Pas
 - **`checkout.rs`** : retrouve les clones locaux (scan récursif de `code_dirs`, indexés par remote GitHub) puis `git fetch` + `git switch` via `std::process::Command`. Règles de sécurité à conserver : clone sale refusé, branche locale divergente jamais écrasée, PR de fork dans `pr-N`.
 - **`update.rs`** : vérifie la dernière release GitHub (une requête publique par jour), ignore les préversions.
 - **`ui/`** : un composant Dioxus par fichier. `Dashboard` orchestre ; les dialogues (`action_dialog`, `feature_dialog`, `checkout_dialog`, `settings_dialog`) et le panneau `pr_drawer` s'appuient sur `Api` et les signaux passés en props. Le style est un unique `assets/style.css` (thème sombre), embarqué via `include_str!`.
-- **Config** : `~/.config/pr-viewer/config.toml` (modèle : `config.example.toml`), écrit par les Réglages.
+- **Config** : `~/.config/stitch/config.toml` (modèle : `config.example.toml`), écrit par les Réglages.
 
 ## Release
 

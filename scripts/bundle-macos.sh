@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Construit « PR viewer.app » et l'installe dans /Applications.
+# Construit « Stitch.app » et l'installe dans /Applications.
 # Usage : ./scripts/bundle-macos.sh [--no-install]
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-APP_NAME="PR viewer"
-BUNDLE_ID="io.github.agagnepain.pr-viewer" # identique à BUNDLE_ID dans src/notify.rs (vérifié par un test)
+APP_NAME="Stitch"
+BUNDLE_ID="io.github.agagnepain.stitch" # identique à BUNDLE_ID dans src/notify.rs (vérifié par un test)
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 APP="target/release/${APP_NAME}.app"
 
@@ -15,7 +15,7 @@ cargo build --release
 echo "→ Assemblage de ${APP}…"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/pr-viewer "$APP/Contents/MacOS/pr-viewer"
+cp target/release/stitch "$APP/Contents/MacOS/stitch"
 
 # Icône .icns à partir de assets/icon.png (outils fournis avec macOS).
 ICONSET="target/release/icon.iconset"
@@ -37,7 +37,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>CFBundleShortVersionString</key><string>${VERSION}</string>
-  <key>CFBundleExecutable</key><string>pr-viewer</string>
+  <key>CFBundleExecutable</key><string>stitch</string>
   <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
@@ -52,7 +52,10 @@ codesign --force --deep --sign - "$APP" >/dev/null 2>&1 || true
 
 if [[ "${1:-}" != "--no-install" ]]; then
   echo "→ Installation dans /Applications…"
+  pkill -x stitch 2>/dev/null || true
+  # Ancien nom de l'app (avant Stitch).
   pkill -x pr-viewer 2>/dev/null || true
+  rm -rf "/Applications/PR viewer.app"
   rm -rf "/Applications/${APP_NAME}.app"
   cp -R "$APP" /Applications/
   open "/Applications/${APP_NAME}.app"

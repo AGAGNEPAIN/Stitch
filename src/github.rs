@@ -32,7 +32,7 @@ pub fn resolve_token(cfg: &Config) -> Result<String> {
             }
         }
     }
-    bail!("Aucun jeton GitHub trouvé. Lance `gh auth login`, ou renseigne `token` dans ~/.config/pr-viewer/config.toml.")
+    bail!("Aucun jeton GitHub trouvé. Lance `gh auth login`, ou renseigne `token` dans ~/.config/stitch/config.toml.")
 }
 
 /// Client HTTP authentifié, partagé entre la synchro et les actions.
@@ -45,7 +45,7 @@ pub struct Api {
 impl Api {
     pub fn new(token: String) -> Result<Self> {
         let http = reqwest::Client::builder()
-            .user_agent("pr-viewer")
+            .user_agent("stitch")
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
         Ok(Self { http, token })
@@ -557,7 +557,7 @@ fn demo_details(pr: &Pr) -> Details {
     }
 }
 
-/// Données fictives pour tester l'interface sans GitHub : `PR_VIEWER_DEMO=1 cargo run`.
+/// Données fictives pour tester l'interface sans GitHub : `STITCH_DEMO=1 cargo run`.
 pub fn demo_snapshot() -> Snapshot {
     let now = Utc::now();
     let m = TicketMatcher::new(&[]);

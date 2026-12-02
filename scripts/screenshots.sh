@@ -6,7 +6,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 OUT="docs/screenshots"
-APP="target/release/PR viewer.app"
+APP="target/release/Stitch.app"
 mkdir -p "$OUT"
 
 if [[ ! -d "$APP" ]]; then
@@ -15,8 +15,8 @@ if [[ ! -d "$APP" ]]; then
 fi
 
 echo "→ Lancement en mode démo…"
-pkill -x pr-viewer 2>/dev/null || true
-PR_VIEWER_DEMO=1 open -n --env PR_VIEWER_DEMO=1 "$APP"
+pkill -x stitch 2>/dev/null || true
+STITCH_DEMO=1 open -n --env STITCH_DEMO=1 "$APP"
 sleep 3
 
 shot() { # nom, consigne, type (window|region)
@@ -40,6 +40,6 @@ shot actions          "menu ⋯ ouvert sur une PR (merger, approuver, auto-merge
 shot merge-feature    "dialogue « Merger la feature » ouvert (groupe « PR liées »)"
 shot reglages         "panneau Réglages ouvert (bouton ⚙ en haut à droite)"
 
-pkill -x pr-viewer 2>/dev/null || true
+pkill -x stitch 2>/dev/null || true
 echo
 echo "✓ Captures dans $OUT/. Vérifie-les, puis : git add $OUT && git commit -m 'docs: captures'"

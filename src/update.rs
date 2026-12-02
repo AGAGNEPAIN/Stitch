@@ -30,7 +30,7 @@ struct Latest {
 /// Aucune release publiée (404) n'est pas une erreur.
 pub async fn check() -> Result<Option<Release>> {
     let res = reqwest::Client::builder()
-        .user_agent("pr-viewer")
+        .user_agent("stitch")
         .timeout(Duration::from_secs(15))
         .build()?
         .get(LATEST_API)

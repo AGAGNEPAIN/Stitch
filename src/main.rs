@@ -29,7 +29,7 @@ const ICON_PNG: &[u8] = include_bytes!("../assets/icon.png");
 
 fn main() {
     let window = WindowBuilder::new()
-        .with_title("PR viewer")
+        .with_title("Stitch")
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
         .with_min_inner_size(LogicalSize::new(760.0, 480.0));
     let mut cfg = DesktopConfig::new()
@@ -82,7 +82,7 @@ fn App() -> Element {
         let open = MenuItem::with_id("open", "Ouvrir le dashboard", true, None);
         let refresh = MenuItem::with_id("refresh", "Rafraîchir", true, None);
         let _ = menu.append_items(&[&open, &refresh, &PredefinedMenuItem::separator(), &PredefinedMenuItem::quit(Some("Quitter"))]);
-        let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("PR viewer");
+        let mut builder = TrayIconBuilder::new().with_menu(Box::new(menu)).with_menu_on_left_click(false).with_tooltip("Stitch");
         if let Ok(icon) = icon_from_memory::<DioxusTrayIcon>(TRAY_PNG) {
             builder = builder.with_icon(icon).with_icon_as_template(true);
         }
@@ -132,7 +132,7 @@ struct Shared {
 
 async fn update_loop(config: Signal<Config>, mut update: Signal<Option<update::Release>>) {
     // Le mode démo ne fait aucune requête réseau.
-    if std::env::var_os("PR_VIEWER_DEMO").is_some() {
+    if std::env::var_os("STITCH_DEMO").is_some() {
         return;
     }
     const EVERY: Duration = Duration::from_secs(24 * 3600);
@@ -160,7 +160,7 @@ async fn update_loop(config: Signal<Config>, mut update: Signal<Option<update::R
 async fn sync_loop(config: Signal<Config>, shared: Shared, notify: Arc<Notify>) {
     let Shared { mut prs, mut login, mut api, mut sync } = shared;
 
-    if std::env::var_os("PR_VIEWER_DEMO").is_some() {
+    if std::env::var_os("STITCH_DEMO").is_some() {
         api.set(Some(Api::demo()));
         let snap = github::demo_snapshot();
         login.set(snap.login);
@@ -227,7 +227,7 @@ async fn sync_loop(config: Signal<Config>, shared: Shared, notify: Arc<Notify>) 
                         if notices.len() > 4 {
                             // Après une longue veille, un résumé plutôt qu'une rafale.
                             notify::send(notify::Notice {
-                                title: "PR viewer",
+                                title: "Stitch",
                                 subtitle: format!("{} changements sur tes PR", notices.len()),
                                 body: notices.iter().map(|n| n.title).collect::<Vec<_>>().join(", "),
                                 url: "https://github.com/pulls".into(),

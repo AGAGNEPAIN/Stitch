@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Crée un .dmg (glisser « PR viewer » dans Applications) à partir de l'app construite par bundle-macos.sh.
+# Crée un .dmg (glisser « Stitch » dans Applications) à partir de l'app construite par bundle-macos.sh.
 # Usage : ./scripts/bundle-macos.sh --no-install && ./scripts/make-dmg.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-APP_NAME="PR viewer"
+APP_NAME="Stitch"
 VERSION="$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
 APP="target/release/${APP_NAME}.app"
-DMG="target/release/PR-viewer-${VERSION}-$(uname -m).dmg"
+DMG="target/release/Stitch-${VERSION}-$(uname -m).dmg"
 
 if [[ ! -d "$APP" ]]; then
   echo "✗ ${APP} introuvable : lance d'abord ./scripts/bundle-macos.sh --no-install" >&2
