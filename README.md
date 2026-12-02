@@ -98,7 +98,7 @@ Tout se règle dans l'app : bouton **⚙ Réglages** en haut à droite. Les chan
 | `hidden_repos = ["…"]` | repos décochés au démarrage |
 | `code_dirs = ["~/Projects"]` | dossiers de tes clones (recherche récursive), pour le checkout des branches |
 | `notifications = true` | notifications macOS |
-| `check_updates = true` | prévient quand une nouvelle version est publiée (une requête publique par jour) |
+| `check_updates = true` | prévient quand une nouvelle version est publiée (une requête par jour, avec le jeton GitHub) |
 | `token = "ghp_…"` | jeton GitHub (par défaut `$GITHUB_TOKEN`, `$GH_TOKEN`, puis `gh auth token`) |
 
 ## Les actions, en détail

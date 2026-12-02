@@ -25,7 +25,7 @@ Pas de lint/format configurés au-delà de `cargo fmt`/`clippy` par défaut. Pas
 - **`model.rs`** : cœur métier, sans UI ni réseau. `Pr`, statuts, extraction du ticket (`TicketMatcher`, titre/branche) et des liens entre PR (`parse_refs`, dans la description), vues (`View`), regroupement (`group`, `GroupBy`) et `feature_merge_plan` (ordre de merge selon les dépendances entre PR). C'est là que se trouve l'essentiel des tests.
 - **`notify.rs`** : `diff` compare deux snapshots pour produire des notifications macOS (`BUNDLE_ID` doit rester identique à celui de `scripts/bundle-macos.sh`, un test le vérifie).
 - **`checkout.rs`** : retrouve les clones locaux (scan récursif de `code_dirs`, indexés par remote GitHub) puis `git fetch` + `git switch` via `std::process::Command`. Règles de sécurité à conserver : clone sale refusé, branche locale divergente jamais écrasée, PR de fork dans `pr-N`.
-- **`update.rs`** : vérifie la dernière release GitHub (une requête publique par jour), ignore les préversions.
+- **`update.rs`** : vérifie la dernière release GitHub (une requête par jour, avec le jeton GitHub), ignore les préversions.
 - **`ui/`** : un composant Dioxus par fichier. `Dashboard` orchestre ; les dialogues (`action_dialog`, `feature_dialog`, `checkout_dialog`, `settings_dialog`) et le panneau `pr_drawer` s'appuient sur `Api` et les signaux passés en props. Le style est un unique `assets/style.css` (thème sombre), embarqué via `include_str!`.
 - **Config** : `~/.config/stitch/config.toml` (modèle : `config.example.toml`), écrit par les Réglages.
 

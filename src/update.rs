@@ -1,7 +1,7 @@
 //! Vérifie s'il existe une release plus récente que la version en cours.
 //!
-//! Une seule requête publique (sans jeton) vers `releases/latest` ; les préversions et brouillons
-//! n'y apparaissent pas. L'app ne télécharge rien : elle propose d'ouvrir la page de la release.
+//! Une seule requête vers `releases/latest`, avec le jeton GitHub de l'app s'il y en a un (le repo
+//! est privé : sans jeton, l'API répond 404). Les préversions et brouillons n'y apparaissent pas. L'app ne télécharge rien : elle propose d'ouvrir la page de la release.
 
 use anyhow::{Context, Result};
 use reqwest::{StatusCode, header};
@@ -27,14 +27,18 @@ struct Latest {
 }
 
 /// `Some` si la dernière release publiée est plus récente que `CURRENT`.
-/// Aucune release publiée (404) n'est pas une erreur.
-pub async fn check() -> Result<Option<Release>> {
-    let res = reqwest::Client::builder()
+/// Aucune release publiée (404) n'est pas une erreur. Sans `token`, la requête est anonyme.
+pub async fn check(token: Option<&str>) -> Result<Option<Release>> {
+    let mut req = reqwest::Client::builder()
         .user_agent("stitch")
         .timeout(Duration::from_secs(15))
         .build()?
         .get(LATEST_API)
-        .header(header::ACCEPT, "application/vnd.github+json")
+        .header(header::ACCEPT, "application/vnd.github+json");
+    if let Some(token) = token {
+        req = req.bearer_auth(token);
+    }
+    let res = req
         .send()
         .await
         .context("GitHub injoignable")?;
