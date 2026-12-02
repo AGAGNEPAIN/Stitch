@@ -164,7 +164,7 @@ pub fn checkout(clone: &LocalClone, pr: &Pr) -> Result<Outcome, String> {
     let remote = clone.remote.as_str();
     let (local, tracking, fetch_spec) = if pr.cross_repo {
         let local = format!("pr-{}", pr.number);
-        let tracking = format!("refs/remotes/pr-viewer/{}", pr.number);
+        let tracking = format!("refs/remotes/stitch/{}", pr.number);
         let spec = format!("+pull/{}/head:{tracking}", pr.number);
         (local, tracking, spec)
     } else {

@@ -1,8 +1,8 @@
 <div align="center">
 
-<img src="assets/icon.png" alt="PR viewer" width="96" height="96" />
+<img src="assets/icon.png" alt="Stitch" width="96" height="96" />
 
-# PR viewer
+# Stitch
 
 **Toutes tes pull requests, rangées par ticket, dans ta barre de menus.**
 
@@ -13,15 +13,15 @@ Arrête de jongler entre vingt onglets GitHub : vois d'un coup d'œil ce qui t'a
 ![Dioxus](https://img.shields.io/badge/Dioxus-0.7-6b5bff)
 ![Données démo](https://img.shields.io/badge/mode%20d%C3%A9mo-sans%20GitHub-2ea043)
 
-<img src="docs/screenshots/dashboard.png" alt="Dashboard PR viewer" width="860" />
+<img src="docs/screenshots/dashboard.png" alt="Dashboard Stitch" width="860" />
 
 </div>
 
 ---
 
-## Pourquoi PR viewer ?
+## Pourquoi Stitch ?
 
-Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en vrac ; **PR viewer les regroupe par ticket** (`LW-1482`, lu dans le titre ou le nom de branche) et te dit quoi faire ensuite.
+Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en vrac ; **Stitch les regroupe par ticket** (`LW-1482`, lu dans le titre ou le nom de branche) et te dit quoi faire ensuite.
 
 - 🎯 **« À traiter » d'abord** : reviews qu'on te demande, tes PR bloquées, tes PR prêtes à merger.
 - 🧩 **Regroupement par feature**, par repo, ou en liste simple, avec filtre texte et filtre par repo.
@@ -55,7 +55,7 @@ Une feature = souvent plusieurs PR sur plusieurs repos. GitHub te les montre en 
 
 ## Télécharger
 
-Récupère le `.dmg` de la [dernière release](https://github.com/AGAGNEPAIN/pr-viewer/releases/latest) (Mac Apple Silicon), glisse **PR viewer** dans Applications, puis connecte-toi avec `gh auth login` (ou renseigne un jeton dans les Réglages).
+Récupère le `.dmg` de la [dernière release](https://github.com/AGAGNEPAIN/Stitch/releases/latest) (Mac Apple Silicon), glisse **Stitch** dans Applications, puis connecte-toi avec `gh auth login` (ou renseigne un jeton dans les Réglages).
 
 > L'app n'est pas notarisée par Apple : au premier lancement, fais un clic droit sur l'app › **Ouvrir**, puis confirme.
 
@@ -63,11 +63,11 @@ Récupère le `.dmg` de la [dernière release](https://github.com/AGAGNEPAIN/pr-
 
 ```sh
 gh auth login                                              # le jeton est repris de `gh auth token`
-git clone https://github.com/AGAGNEPAIN/pr-viewer.git && cd pr-viewer
-./scripts/bundle-macos.sh                                  # compile, installe « PR viewer.app » et la lance
+git clone https://github.com/AGAGNEPAIN/Stitch.git && cd Stitch
+./scripts/bundle-macos.sh                                  # compile, installe « Stitch.app » et la lance
 ```
 
-Et c'est tout : l'icône apparaît dans la barre de menus. Pour la lancer au démarrage : *Réglages Système › Général › Ouverture › ajouter « PR viewer »*.
+Et c'est tout : l'icône apparaît dans la barre de menus. Pour la lancer au démarrage : *Réglages Système › Général › Ouverture › ajouter « Stitch »*.
 
 <details>
 <summary><b>Pas encore de Rust ?</b></summary>
@@ -82,12 +82,12 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # ou : brew ins
 ## Essayer sans compte GitHub
 
 ```sh
-PR_VIEWER_DEMO=1 cargo run      # données fictives, aucune requête GitHub
+STITCH_DEMO=1 cargo run      # données fictives, aucune requête GitHub
 ```
 
 ## Configuration
 
-Tout se règle dans l'app : bouton **⚙ Réglages** en haut à droite. Les changements s'appliquent tout de suite et sont enregistrés dans `~/.config/pr-viewer/config.toml`, qu'on peut aussi éditer à la main (modèle : [`config.example.toml`](config.example.toml)). Les repos décochés dans la barre latérale y sont mémorisés.
+Tout se règle dans l'app : bouton **⚙ Réglages** en haut à droite. Les changements s'appliquent tout de suite et sont enregistrés dans `~/.config/stitch/config.toml`, qu'on peut aussi éditer à la main (modèle : [`config.example.toml`](config.example.toml)). Les repos décochés dans la barre latérale y sont mémorisés.
 
 | Option | Effet |
 |---|---|
@@ -107,9 +107,9 @@ Menu **⋯** sur chaque PR : merger (méthode autorisée par le repo, suppressio
 
 **Merger la feature** (en-tête du groupe) : proposé quand toutes les PR de la feature sont prêtes — ni brouillon, ni conflit, CI verte, aucune review attendue de ta part. Sinon le bouton est grisé et son info-bulle dit pourquoi. Le merge s'arrête à la première erreur.
 
-**Checkout en local** : menu **⋯ › Checkout en local** sur une PR, ou bouton **Checkout** dans l'en-tête d'une feature (une branche par repo ; si une feature a plusieurs PR dans le même repo, tu choisis laquelle). Indique tes dossiers de code dans les Réglages : PR viewer retrouve chaque clone d'après son remote GitHub, récupère la branche (`git fetch`) puis bascule dessus. Un clone avec des modifications non commitées est refusé, et une branche locale qui a divergé n'est jamais écrasée. Les PR venant d'un fork arrivent dans une branche `pr-N`.
+**Checkout en local** : menu **⋯ › Checkout en local** sur une PR, ou bouton **Checkout** dans l'en-tête d'une feature (une branche par repo ; si une feature a plusieurs PR dans le même repo, tu choisis laquelle). Indique tes dossiers de code dans les Réglages : Stitch retrouve chaque clone d'après son remote GitHub, récupère la branche (`git fetch`) puis bascule dessus. Un clone avec des modifications non commitées est refusé, et une branche locale qui a divergé n'est jamais écrasée. Les PR venant d'un fork arrivent dans une branche `pr-N`.
 
-**Notifications** : au premier envoi, macOS peut demander l'autorisation ; sinon, active PR viewer dans *Réglages Système › Notifications*. Au-delà de 4 changements d'un coup (au réveil du Mac par exemple), un seul résumé.
+**Notifications** : au premier envoi, macOS peut demander l'autorisation ; sinon, active Stitch dans *Réglages Système › Notifications*. Au-delà de 4 changements d'un coup (au réveil du Mac par exemple), un seul résumé.
 
 ## Développement
 

@@ -272,7 +272,7 @@ pub fn Dashboard(
                         circle { cx: "18", cy: "18", r: "2.5" }
                         path { d: "M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2" }
                     }
-                    "PR viewer"
+                    "Stitch"
                 }
                 label { class: "search",
                     svg { width: "16", height: "16", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "1.8", stroke_linecap: "round", "aria-hidden": "true",
@@ -506,7 +506,7 @@ pub fn Dashboard(
                                 Ok(()) => push_toast(
                                     toasts,
                                     ToastKind::Ok,
-                                    "Notification de test envoyée. Rien à l’écran ? Réglages Système › Notifications › PR viewer.".into(),
+                                    "Notification de test envoyée. Rien à l’écran ? Réglages Système › Notifications › Stitch.".into(),
                                 ),
                                 Err(e) => push_toast(toasts, ToastKind::Error, format!("Notification impossible : {e}")),
                             }

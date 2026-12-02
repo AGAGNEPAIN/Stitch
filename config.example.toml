@@ -1,4 +1,4 @@
-# Copier dans ~/.config/pr-viewer/config.toml — tout est optionnel.
+# Copier dans ~/.config/stitch/config.toml — tout est optionnel.
 
 # Limite la recherche à ces organisations GitHub.
 # orgs = ["mon-org"]

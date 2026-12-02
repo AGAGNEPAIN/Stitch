@@ -32,7 +32,7 @@ pub fn resolve_token(cfg: &Config) -> Result<String> {
             }
         }
     }
-    bail!("Aucun jeton GitHub trouvé. Lance `gh auth login`, ou renseigne `token` dans ~/.config/pr-viewer/config.toml.")
+    bail!("Aucun jeton GitHub trouvé. Lance `gh auth login`, ou renseigne `token` dans ~/.config/stitch/config.toml.")
 }
 
 /// Client HTTP authentifié, partagé entre la synchro et les actions.
@@ -45,7 +45,7 @@ pub struct Api {
 impl Api {
     pub fn new(token: String) -> Result<Self> {
         let http = reqwest::Client::builder()
-            .user_agent("pr-viewer")
+            .user_agent("stitch")
             .timeout(std::time::Duration::from_secs(30))
             .build()?;
         Ok(Self { http, token })
@@ -217,7 +217,7 @@ pub struct Snapshot {
 
 const QUERY: &str = r#"
 fragment P on PullRequest {
-  id number title body url isDraft createdAt updatedAt headRefName headRefOid additions deletions reviewDecision
+  id number state title body url isDraft createdAt updatedAt headRefName headRefOid additions deletions reviewDecision
   mergeStateStatus isCrossRepository
   viewerCanClose viewerCanUpdate viewerCanUpdateBranch viewerCanEnableAutoMerge viewerCanDisableAutoMerge
   autoMergeRequest { mergeMethod }
@@ -243,6 +243,9 @@ query($mine: String!, $review: String!, $reviewed: String!) {
 struct Node {
     id: String,
     number: u64,
+    /// Lu en direct, contrairement à l'index de recherche qui garde une PR mergée « ouverte » quelques secondes.
+    #[serde(default)]
+    state: Option<String>,
     title: String,
     body: String,
     url: String,
@@ -344,6 +347,9 @@ impl GitHub {
             for raw in nodes {
                 // Les résultats non-PR arrivent sous forme d'objets vides : on les ignore.
                 let Ok(node) = serde_json::from_value::<Node>(raw) else { continue };
+                if node.state.as_deref().is_some_and(|s| s != "OPEN") {
+                    continue;
+                }
                 let pr = to_pr(node, &login, requested, &matcher);
                 prs.insert(pr.id.clone(), pr);
             }
@@ -551,7 +557,7 @@ fn demo_details(pr: &Pr) -> Details {
     }
 }
 
-/// Données fictives pour tester l'interface sans GitHub : `PR_VIEWER_DEMO=1 cargo run`.
+/// Données fictives pour tester l'interface sans GitHub : `STITCH_DEMO=1 cargo run`.
 pub fn demo_snapshot() -> Snapshot {
     let now = Utc::now();
     let m = TicketMatcher::new(&[]);

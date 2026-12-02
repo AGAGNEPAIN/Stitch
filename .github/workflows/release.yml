@@ -38,9 +38,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          flags=(--title "PR viewer ${GITHUB_REF_NAME}" --generate-notes)
+          flags=(--title "Stitch ${GITHUB_REF_NAME}" --generate-notes)
           # Un tag du type v0.2.0-beta.1 est publié comme préversion (ignorée par la vérification de mise à jour).
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             flags+=(--prerelease)
           fi
-          gh release create "${GITHUB_REF_NAME}" target/release/PR-viewer-*.dmg "${flags[@]}"
+          gh release create "${GITHUB_REF_NAME}" target/release/Stitch-*.dmg "${flags[@]}"

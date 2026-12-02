@@ -110,7 +110,7 @@ pub(super) fn SettingsDialog(config: Config, on_cancel: EventHandler<()>, on_sav
             }
             div { class: "test-row",
                 button { class: "btn small", onclick: move |_| on_test.call(()), "Envoyer une notification de test" }
-                span { class: "help", "Fait aussi apparaître PR viewer dans Réglages Système › Notifications." }
+                span { class: "help", "Fait aussi apparaître Stitch dans Réglages Système › Notifications." }
             }
             p { class: "help", "Les repos masqués se règlent avec les cases de la barre latérale." }
 
